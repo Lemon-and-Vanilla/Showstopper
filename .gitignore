@@ -1,0 +1,12 @@
+# Build output
+target/
+node_modules/
+dist/
+__pycache__/
+*.pyc
+# Never in a public repo
+.env
+*.key
+*.pem
+data/
+lights.json

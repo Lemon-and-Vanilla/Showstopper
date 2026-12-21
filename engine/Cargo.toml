@@ -1,0 +1,19 @@
+[package]
+name = "showstopper-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Showstopper's show engine: the colors of every bulb at every moment (a port of show.py's rendering)"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "engine-cli"
+path = "src/bin/engine_cli.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+
+[profile.release]
+opt-level = 3
+debug = false

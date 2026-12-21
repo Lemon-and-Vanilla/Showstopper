@@ -1,0 +1,2489 @@
+[
+ {
+  "id": "solid",
+  "name": "Solid color",
+  "params": [
+   {
+    "key": "color",
+    "label": "Color",
+    "type": "color",
+    "default": "#ff0000"
+   }
+  ],
+  "color": "#e53935"
+ },
+ {
+  "id": "fade",
+  "name": "Fade",
+  "params": [
+   {
+    "key": "from",
+    "label": "From",
+    "type": "color",
+    "default": "#ff0000"
+   },
+   {
+    "key": "to",
+    "label": "To",
+    "type": "color",
+    "default": "#00ff00"
+   }
+  ],
+  "color": "#8e24aa"
+ },
+ {
+  "id": "pulse",
+  "name": "Pulse / breathe",
+  "params": [
+   {
+    "key": "color",
+    "label": "Color",
+    "type": "color",
+    "default": "#ff0000"
+   },
+   {
+    "key": "speed",
+    "label": "Pulses per second",
+    "type": "number",
+    "default": 1,
+    "min": 0.1,
+    "max": 8,
+    "step": 0.1
+   },
+   {
+    "key": "low",
+    "label": "Dimmest level",
+    "type": "number",
+    "default": 0.05,
+    "min": 0,
+    "max": 1,
+    "step": 0.05
+   }
+  ],
+  "color": "#d81b60"
+ },
+ {
+  "id": "twinkle",
+  "name": "Twinkle",
+  "params": [
+   {
+    "key": "color",
+    "label": "Twinkle color",
+    "type": "color",
+    "default": "#ffffff"
+   },
+   {
+    "key": "background",
+    "label": "Background",
+    "type": "color",
+    "default": "#102040"
+   },
+   {
+    "key": "density",
+    "label": "How many",
+    "type": "number",
+    "default": 0.4,
+    "min": 0.05,
+    "max": 1,
+    "step": 0.05
+   },
+   {
+    "key": "speed",
+    "label": "Speed",
+    "type": "number",
+    "default": 1.5,
+    "min": 0.1,
+    "max": 10,
+    "step": 0.1
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#3949ab"
+ },
+ {
+  "id": "sparkle",
+  "name": "Sparkle / glitter",
+  "params": [
+   {
+    "key": "background",
+    "label": "Base color",
+    "type": "color",
+    "default": "#00a040"
+   },
+   {
+    "key": "color",
+    "label": "Sparkle color",
+    "type": "color",
+    "default": "#ffffff"
+   },
+   {
+    "key": "density",
+    "label": "How many",
+    "type": "number",
+    "default": 0.08,
+    "min": 0.01,
+    "max": 0.6,
+    "step": 0.01
+   },
+   {
+    "key": "speed",
+    "label": "Speed",
+    "type": "number",
+    "default": 12,
+    "min": 1,
+    "max": 30,
+    "step": 1
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#00897b"
+ },
+ {
+  "id": "chase",
+  "name": "Chase",
+  "params": [
+   {
+    "key": "colors",
+    "label": "Colors",
+    "type": "colors",
+    "default": [
+     "#ff0000",
+     "#00ff00"
+    ]
+   },
+   {
+    "key": "size",
+    "label": "Bulbs per color",
+    "type": "number",
+    "default": 3,
+    "min": 1,
+    "max": 50,
+    "step": 1
+   },
+   {
+    "key": "speed",
+    "label": "Speed (bulbs/sec)",
+    "type": "number",
+    "default": 8,
+    "min": 0,
+    "max": 80,
+    "step": 0.5
+   },
+   {
+    "key": "direction",
+    "label": "Direction",
+    "type": "select",
+    "default": "forward",
+    "options": [
+     [
+      "forward",
+      "Along the string"
+     ],
+     [
+      "reverse",
+      "Along the string (reversed)"
+     ],
+     [
+      "left",
+      "Left \u2192 right"
+     ],
+     [
+      "right",
+      "Right \u2192 left"
+     ],
+     [
+      "up",
+      "Bottom \u2192 top"
+     ],
+     [
+      "down",
+      "Top \u2192 bottom"
+     ],
+     [
+      "mid_out",
+      "Middle \u2192 both ends (along the string)"
+     ],
+     [
+      "ends_in",
+      "Both ends \u2192 middle (along the string)"
+     ],
+     [
+      "line_out",
+      "Center line \u2192 both sides (mirrored, by position)"
+     ],
+     [
+      "line_in",
+      "Both sides \u2192 center line (mirrored, by position)"
+     ],
+     [
+      "center_out",
+      "Center \u2192 outward in a circle (by position)"
+     ],
+     [
+      "edges_in",
+      "Outside \u2192 center in a circle (by position)"
+     ],
+     [
+      "spin",
+      "Spin around the tree (left \u2192 right across the front)"
+     ],
+     [
+      "spin_rev",
+      "Spin around the tree (right \u2192 left across the front)"
+     ]
+    ]
+   },
+   {
+    "key": "middle",
+    "label": "Middle point (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "middle_y",
+    "label": "Middle point, top to bottom (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#f4511e"
+ },
+ {
+  "id": "candy",
+  "name": "Candy cane",
+  "params": [
+   {
+    "key": "colors",
+    "label": "Stripe colors",
+    "type": "colors",
+    "default": [
+     "#ff0000",
+     "#ffffff"
+    ]
+   },
+   {
+    "key": "size",
+    "label": "Stripe width (bulbs)",
+    "type": "number",
+    "default": 4,
+    "min": 1,
+    "max": 50,
+    "step": 1
+   },
+   {
+    "key": "speed",
+    "label": "Speed",
+    "type": "number",
+    "default": 4,
+    "min": 0,
+    "max": 40,
+    "step": 0.5
+   },
+   {
+    "key": "direction",
+    "label": "Direction",
+    "type": "select",
+    "default": "forward",
+    "options": [
+     [
+      "forward",
+      "Along the string"
+     ],
+     [
+      "reverse",
+      "Along the string (reversed)"
+     ],
+     [
+      "left",
+      "Left \u2192 right"
+     ],
+     [
+      "right",
+      "Right \u2192 left"
+     ],
+     [
+      "up",
+      "Bottom \u2192 top"
+     ],
+     [
+      "down",
+      "Top \u2192 bottom"
+     ],
+     [
+      "mid_out",
+      "Middle \u2192 both ends (along the string)"
+     ],
+     [
+      "ends_in",
+      "Both ends \u2192 middle (along the string)"
+     ],
+     [
+      "line_out",
+      "Center line \u2192 both sides (mirrored, by position)"
+     ],
+     [
+      "line_in",
+      "Both sides \u2192 center line (mirrored, by position)"
+     ],
+     [
+      "center_out",
+      "Center \u2192 outward in a circle (by position)"
+     ],
+     [
+      "edges_in",
+      "Outside \u2192 center in a circle (by position)"
+     ],
+     [
+      "spin",
+      "Spin around the tree (left \u2192 right across the front)"
+     ],
+     [
+      "spin_rev",
+      "Spin around the tree (right \u2192 left across the front)"
+     ]
+    ]
+   },
+   {
+    "key": "middle",
+    "label": "Middle point (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "middle_y",
+    "label": "Middle point, top to bottom (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#c62828"
+ },
+ {
+  "id": "alternate",
+  "name": "Alternate",
+  "params": [
+   {
+    "key": "colors",
+    "label": "Colors",
+    "type": "colors",
+    "default": [
+     "#ff0000",
+     "#00ff00"
+    ]
+   },
+   {
+    "key": "speed",
+    "label": "Swaps per second",
+    "type": "number",
+    "default": 2,
+    "min": 0.1,
+    "max": 20,
+    "step": 0.1
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#43a047"
+ },
+ {
+  "id": "jump",
+  "name": "Color jump (light to light)",
+  "params": [
+   {
+    "key": "colors",
+    "label": "Colors",
+    "type": "colors",
+    "default": [
+     "#ff0000",
+     "#00ff00",
+     "#ffffff"
+    ]
+   },
+   {
+    "key": "style",
+    "label": "Style",
+    "type": "select",
+    "default": "move",
+    "options": [
+     [
+      "move",
+      "Pattern jumps along"
+     ],
+     [
+      "single",
+      "One light hops along"
+     ]
+    ]
+   },
+   {
+    "key": "size",
+    "label": "Lights per color",
+    "type": "number",
+    "default": 1,
+    "min": 1,
+    "max": 30,
+    "step": 1
+   },
+   {
+    "key": "speed",
+    "label": "Jumps per second",
+    "type": "number",
+    "default": 2,
+    "min": 0.1,
+    "max": 20,
+    "step": 0.1
+   },
+   {
+    "key": "background",
+    "label": "Other lights (one-light hop)",
+    "type": "color",
+    "default": "#000000"
+   },
+   {
+    "key": "direction",
+    "label": "Direction",
+    "type": "select",
+    "default": "forward",
+    "options": [
+     [
+      "forward",
+      "Along the string"
+     ],
+     [
+      "reverse",
+      "Along the string (reversed)"
+     ],
+     [
+      "left",
+      "Left \u2192 right"
+     ],
+     [
+      "right",
+      "Right \u2192 left"
+     ],
+     [
+      "up",
+      "Bottom \u2192 top"
+     ],
+     [
+      "down",
+      "Top \u2192 bottom"
+     ],
+     [
+      "mid_out",
+      "Middle \u2192 both ends (along the string)"
+     ],
+     [
+      "ends_in",
+      "Both ends \u2192 middle (along the string)"
+     ],
+     [
+      "line_out",
+      "Center line \u2192 both sides (mirrored, by position)"
+     ],
+     [
+      "line_in",
+      "Both sides \u2192 center line (mirrored, by position)"
+     ],
+     [
+      "center_out",
+      "Center \u2192 outward in a circle (by position)"
+     ],
+     [
+      "edges_in",
+      "Outside \u2192 center in a circle (by position)"
+     ],
+     [
+      "spin",
+      "Spin around the tree (left \u2192 right across the front)"
+     ],
+     [
+      "spin_rev",
+      "Spin around the tree (right \u2192 left across the front)"
+     ]
+    ]
+   },
+   {
+    "key": "middle",
+    "label": "Middle point (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "middle_y",
+    "label": "Middle point, top to bottom (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "light",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#ff7043"
+ },
+ {
+  "id": "rainbow",
+  "name": "Rainbow",
+  "params": [
+   {
+    "key": "speed",
+    "label": "Speed",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 5,
+    "step": 0.1
+   },
+   {
+    "key": "spread",
+    "label": "Rainbows across",
+    "type": "number",
+    "default": 1,
+    "min": 0.1,
+    "max": 10,
+    "step": 0.1
+   },
+   {
+    "key": "direction",
+    "label": "Direction",
+    "type": "select",
+    "default": "forward",
+    "options": [
+     [
+      "forward",
+      "Along the string"
+     ],
+     [
+      "reverse",
+      "Along the string (reversed)"
+     ],
+     [
+      "left",
+      "Left \u2192 right"
+     ],
+     [
+      "right",
+      "Right \u2192 left"
+     ],
+     [
+      "up",
+      "Bottom \u2192 top"
+     ],
+     [
+      "down",
+      "Top \u2192 bottom"
+     ],
+     [
+      "mid_out",
+      "Middle \u2192 both ends (along the string)"
+     ],
+     [
+      "ends_in",
+      "Both ends \u2192 middle (along the string)"
+     ],
+     [
+      "line_out",
+      "Center line \u2192 both sides (mirrored, by position)"
+     ],
+     [
+      "line_in",
+      "Both sides \u2192 center line (mirrored, by position)"
+     ],
+     [
+      "center_out",
+      "Center \u2192 outward in a circle (by position)"
+     ],
+     [
+      "edges_in",
+      "Outside \u2192 center in a circle (by position)"
+     ],
+     [
+      "spin",
+      "Spin around the tree (left \u2192 right across the front)"
+     ],
+     [
+      "spin_rev",
+      "Spin around the tree (right \u2192 left across the front)"
+     ]
+    ]
+   },
+   {
+    "key": "middle",
+    "label": "Middle point (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "middle_y",
+    "label": "Middle point, top to bottom (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#fdd835"
+ },
+ {
+  "id": "wipe",
+  "name": "Color wipe",
+  "params": [
+   {
+    "key": "color",
+    "label": "Color",
+    "type": "color",
+    "default": "#ffffff"
+   },
+   {
+    "key": "background",
+    "label": "Background",
+    "type": "color",
+    "default": "#000000"
+   },
+   {
+    "key": "direction",
+    "label": "Direction",
+    "type": "select",
+    "default": "forward",
+    "options": [
+     [
+      "forward",
+      "Along the string"
+     ],
+     [
+      "reverse",
+      "Along the string (reversed)"
+     ],
+     [
+      "left",
+      "Left \u2192 right"
+     ],
+     [
+      "right",
+      "Right \u2192 left"
+     ],
+     [
+      "up",
+      "Bottom \u2192 top"
+     ],
+     [
+      "down",
+      "Top \u2192 bottom"
+     ],
+     [
+      "mid_out",
+      "Middle \u2192 both ends (along the string)"
+     ],
+     [
+      "ends_in",
+      "Both ends \u2192 middle (along the string)"
+     ],
+     [
+      "line_out",
+      "Center line \u2192 both sides (mirrored, by position)"
+     ],
+     [
+      "line_in",
+      "Both sides \u2192 center line (mirrored, by position)"
+     ],
+     [
+      "center_out",
+      "Center \u2192 outward in a circle (by position)"
+     ],
+     [
+      "edges_in",
+      "Outside \u2192 center in a circle (by position)"
+     ],
+     [
+      "spin",
+      "Spin around the tree (left \u2192 right across the front)"
+     ],
+     [
+      "spin_rev",
+      "Spin around the tree (right \u2192 left across the front)"
+     ]
+    ]
+   },
+   {
+    "key": "middle",
+    "label": "Middle point (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "middle_y",
+    "label": "Middle point, top to bottom (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "soft",
+    "label": "Soft edge (0 sharp, 1 a long fade)",
+    "type": "number",
+    "default": 0.05,
+    "min": 0.01,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "mode",
+    "label": "Wipe",
+    "type": "select",
+    "default": "in",
+    "options": [
+     [
+      "in",
+      "Color spreads in"
+     ],
+     [
+      "out",
+      "Color clears away"
+     ]
+    ]
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#039be5"
+ },
+ {
+  "id": "sweep",
+  "name": "Sweep",
+  "params": [
+   {
+    "key": "color",
+    "label": "Color",
+    "type": "color",
+    "default": "#ffffff"
+   },
+   {
+    "key": "background",
+    "label": "Background",
+    "type": "color",
+    "default": "#000000"
+   },
+   {
+    "key": "width",
+    "label": "Band width",
+    "type": "number",
+    "default": 0.2,
+    "min": 0.02,
+    "max": 1,
+    "step": 0.02
+   },
+   {
+    "key": "speed",
+    "label": "Sweeps per second",
+    "type": "number",
+    "default": 0.5,
+    "min": 0.05,
+    "max": 5,
+    "step": 0.05
+   },
+   {
+    "key": "motion",
+    "label": "At the end",
+    "type": "select",
+    "default": "wrap",
+    "options": [
+     [
+      "wrap",
+      "Start over from the beginning"
+     ],
+     [
+      "bounce",
+      "Go back and forth"
+     ],
+     [
+      "swing",
+      "Go back and forth, slowing at each end (pendulum)"
+     ]
+    ]
+   },
+   {
+    "key": "ends",
+    "label": "Band at the ends",
+    "type": "select",
+    "default": "keep",
+    "options": [
+     [
+      "keep",
+      "Keep its width (slides off the end)"
+     ],
+     [
+      "squeeze",
+      "Squeeze into a single point at the end"
+     ]
+    ]
+   },
+   {
+    "key": "direction",
+    "label": "Direction",
+    "type": "select",
+    "default": "left",
+    "options": [
+     [
+      "forward",
+      "Along the string"
+     ],
+     [
+      "reverse",
+      "Along the string (reversed)"
+     ],
+     [
+      "left",
+      "Left \u2192 right"
+     ],
+     [
+      "right",
+      "Right \u2192 left"
+     ],
+     [
+      "up",
+      "Bottom \u2192 top"
+     ],
+     [
+      "down",
+      "Top \u2192 bottom"
+     ],
+     [
+      "mid_out",
+      "Middle \u2192 both ends (along the string)"
+     ],
+     [
+      "ends_in",
+      "Both ends \u2192 middle (along the string)"
+     ],
+     [
+      "line_out",
+      "Center line \u2192 both sides (mirrored, by position)"
+     ],
+     [
+      "line_in",
+      "Both sides \u2192 center line (mirrored, by position)"
+     ],
+     [
+      "center_out",
+      "Center \u2192 outward in a circle (by position)"
+     ],
+     [
+      "edges_in",
+      "Outside \u2192 center in a circle (by position)"
+     ],
+     [
+      "spin",
+      "Spin around the tree (left \u2192 right across the front)"
+     ],
+     [
+      "spin_rev",
+      "Spin around the tree (right \u2192 left across the front)"
+     ]
+    ]
+   },
+   {
+    "key": "middle",
+    "label": "Middle point (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "middle_y",
+    "label": "Middle point, top to bottom (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#00acc1"
+ },
+ {
+  "id": "strobe",
+  "name": "Strobe",
+  "params": [
+   {
+    "key": "color",
+    "label": "Color",
+    "type": "color",
+    "default": "#ffffff"
+   },
+   {
+    "key": "rate",
+    "label": "Flashes per second",
+    "type": "number",
+    "default": 8,
+    "min": 1,
+    "max": 25,
+    "step": 1
+   }
+  ],
+  "color": "#9e9e9e"
+ },
+ {
+  "id": "flicker",
+  "name": "Fire flicker",
+  "params": [
+   {
+    "key": "color",
+    "label": "Color",
+    "type": "color",
+    "default": "#ff6a00"
+   },
+   {
+    "key": "amount",
+    "label": "Flicker",
+    "type": "number",
+    "default": 0.6,
+    "min": 0,
+    "max": 1,
+    "step": 0.05
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#ef6c00"
+ },
+ {
+  "id": "snow",
+  "name": "Falling snow",
+  "params": [
+   {
+    "key": "color",
+    "label": "Snow color",
+    "type": "color",
+    "default": "#ffffff"
+   },
+   {
+    "key": "background",
+    "label": "Background",
+    "type": "color",
+    "default": "#001030"
+   },
+   {
+    "key": "speed",
+    "label": "Speed",
+    "type": "number",
+    "default": 0.6,
+    "min": 0.1,
+    "max": 4,
+    "step": 0.1
+   },
+   {
+    "key": "density",
+    "label": "Flakes",
+    "type": "number",
+    "default": 6,
+    "min": 1,
+    "max": 30,
+    "step": 1
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#90caf9"
+ },
+ {
+  "id": "paint",
+  "name": "Custom (paint bulbs)",
+  "params": [
+   {
+    "key": "background",
+    "label": "Unpainted bulbs",
+    "type": "color",
+    "default": "#000000"
+   }
+  ],
+  "color": "#ab47bc"
+ },
+ {
+  "id": "comet",
+  "name": "Comet / meteor",
+  "params": [
+   {
+    "key": "color",
+    "label": "Color",
+    "type": "color",
+    "default": "#ffffff"
+   },
+   {
+    "key": "background",
+    "label": "Background",
+    "type": "color",
+    "default": "#000000"
+   },
+   {
+    "key": "tail",
+    "label": "Tail length",
+    "type": "number",
+    "default": 0.25,
+    "min": 0.02,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "tailcolor",
+    "label": "Tail fades to",
+    "type": "color",
+    "default": "#ffffff"
+   },
+   {
+    "key": "tailtint",
+    "label": "How much the tail turns that color",
+    "type": "number",
+    "default": 0,
+    "min": 0,
+    "max": 1,
+    "step": 0.05
+   },
+   {
+    "key": "bounce",
+    "label": "At the end",
+    "type": "select",
+    "default": "wrap",
+    "options": [
+     [
+      "wrap",
+      "Start over"
+     ],
+     [
+      "bounce",
+      "Bounce back"
+     ],
+     [
+      "return",
+      "Run off the end, then come back the other way"
+     ]
+    ]
+   },
+   {
+    "key": "sync",
+    "label": "Timing",
+    "type": "select",
+    "default": "free",
+    "options": [
+     [
+      "free",
+      "Free (use Trips per second)"
+     ],
+     [
+      "beat",
+      "One trip per beat of the music"
+     ],
+     [
+      "half",
+      "One trip every 2 beats"
+     ],
+     [
+      "bar",
+      "One trip per bar"
+     ]
+    ]
+   },
+   {
+    "key": "speed",
+    "label": "Trips per second",
+    "type": "number",
+    "default": 0.5,
+    "min": 0.05,
+    "max": 5,
+    "step": 0.05
+   },
+   {
+    "key": "gap",
+    "label": "Dark pause after each trip",
+    "type": "number",
+    "default": 0,
+    "min": 0,
+    "max": 0.8,
+    "step": 0.05
+   },
+   {
+    "key": "count",
+    "label": "Comets",
+    "type": "number",
+    "default": 1,
+    "min": 1,
+    "max": 8,
+    "step": 1
+   },
+   {
+    "key": "direction",
+    "label": "Direction",
+    "type": "select",
+    "default": "forward",
+    "options": [
+     [
+      "forward",
+      "Along the string"
+     ],
+     [
+      "reverse",
+      "Along the string (reversed)"
+     ],
+     [
+      "left",
+      "Left \u2192 right"
+     ],
+     [
+      "right",
+      "Right \u2192 left"
+     ],
+     [
+      "up",
+      "Bottom \u2192 top"
+     ],
+     [
+      "down",
+      "Top \u2192 bottom"
+     ],
+     [
+      "mid_out",
+      "Middle \u2192 both ends (along the string)"
+     ],
+     [
+      "ends_in",
+      "Both ends \u2192 middle (along the string)"
+     ],
+     [
+      "line_out",
+      "Center line \u2192 both sides (mirrored, by position)"
+     ],
+     [
+      "line_in",
+      "Both sides \u2192 center line (mirrored, by position)"
+     ],
+     [
+      "center_out",
+      "Center \u2192 outward in a circle (by position)"
+     ],
+     [
+      "edges_in",
+      "Outside \u2192 center in a circle (by position)"
+     ],
+     [
+      "spin",
+      "Spin around the tree (left \u2192 right across the front)"
+     ],
+     [
+      "spin_rev",
+      "Spin around the tree (right \u2192 left across the front)"
+     ]
+    ]
+   },
+   {
+    "key": "middle",
+    "label": "Middle point (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "middle_y",
+    "label": "Middle point, top to bottom (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#80deea"
+ },
+ {
+  "id": "bounce",
+  "name": "Bouncing balls",
+  "params": [
+   {
+    "key": "colors",
+    "label": "Ball colors",
+    "type": "colors",
+    "default": [
+     "#ff2a2a",
+     "#2aff5a",
+     "#3a6bff"
+    ]
+   },
+   {
+    "key": "background",
+    "label": "Background",
+    "type": "color",
+    "default": "#000000"
+   },
+   {
+    "key": "count",
+    "label": "Balls",
+    "type": "number",
+    "default": 1,
+    "min": 1,
+    "max": 8,
+    "step": 1
+   },
+   {
+    "key": "size",
+    "label": "Ball size",
+    "type": "number",
+    "default": 0.07,
+    "min": 0.02,
+    "max": 0.4,
+    "step": 0.01
+   },
+   {
+    "key": "height",
+    "label": "Bounce height",
+    "type": "number",
+    "default": 1,
+    "min": 0.1,
+    "max": 1,
+    "step": 0.05
+   },
+   {
+    "key": "style",
+    "label": "Bounces",
+    "type": "select",
+    "default": "decay",
+    "options": [
+     [
+      "decay",
+      "Get smaller, then drop again (real ball)"
+     ],
+     [
+      "steady",
+      "All the same height (juggling)"
+     ]
+    ]
+   },
+   {
+    "key": "sync",
+    "label": "Timing",
+    "type": "select",
+    "default": "free",
+    "options": [
+     [
+      "free",
+      "Free (use Bounces per second)"
+     ],
+     [
+      "beat",
+      "Land on every beat of the music"
+     ],
+     [
+      "half",
+      "Land every 2 beats"
+     ],
+     [
+      "bar",
+      "Land on every bar"
+     ]
+    ]
+   },
+   {
+    "key": "speed",
+    "label": "Bounces per second",
+    "type": "number",
+    "default": 1.5,
+    "min": 0.2,
+    "max": 6,
+    "step": 0.1
+   },
+   {
+    "key": "trail",
+    "label": "Motion trail",
+    "type": "number",
+    "default": 0.35,
+    "min": 0,
+    "max": 1,
+    "step": 0.05
+   },
+   {
+    "key": "flash",
+    "label": "Flash when it lands",
+    "type": "number",
+    "default": 0.6,
+    "min": 0,
+    "max": 1,
+    "step": 0.05
+   },
+   {
+    "key": "direction",
+    "label": "Direction",
+    "type": "select",
+    "default": "up",
+    "options": [
+     [
+      "forward",
+      "Along the string"
+     ],
+     [
+      "reverse",
+      "Along the string (reversed)"
+     ],
+     [
+      "left",
+      "Left \u2192 right"
+     ],
+     [
+      "right",
+      "Right \u2192 left"
+     ],
+     [
+      "up",
+      "Bottom \u2192 top"
+     ],
+     [
+      "down",
+      "Top \u2192 bottom"
+     ],
+     [
+      "mid_out",
+      "Middle \u2192 both ends (along the string)"
+     ],
+     [
+      "ends_in",
+      "Both ends \u2192 middle (along the string)"
+     ],
+     [
+      "line_out",
+      "Center line \u2192 both sides (mirrored, by position)"
+     ],
+     [
+      "line_in",
+      "Both sides \u2192 center line (mirrored, by position)"
+     ],
+     [
+      "center_out",
+      "Center \u2192 outward in a circle (by position)"
+     ],
+     [
+      "edges_in",
+      "Outside \u2192 center in a circle (by position)"
+     ],
+     [
+      "spin",
+      "Spin around the tree (left \u2192 right across the front)"
+     ],
+     [
+      "spin_rev",
+      "Spin around the tree (right \u2192 left across the front)"
+     ]
+    ]
+   },
+   {
+    "key": "middle",
+    "label": "Middle point (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "middle_y",
+    "label": "Middle point, top to bottom (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#ff8a65"
+ },
+ {
+  "id": "bars",
+  "name": "Moving bars",
+  "params": [
+   {
+    "key": "colors",
+    "label": "Bar colors",
+    "type": "colors",
+    "default": [
+     "#ff0000",
+     "#00ff00"
+    ]
+   },
+   {
+    "key": "background",
+    "label": "Gaps",
+    "type": "color",
+    "default": "#000000"
+   },
+   {
+    "key": "width",
+    "label": "Bar width",
+    "type": "number",
+    "default": 0.12,
+    "min": 0.02,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "gap",
+    "label": "Gap width",
+    "type": "number",
+    "default": 0.08,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "speed",
+    "label": "Speed",
+    "type": "number",
+    "default": 0.4,
+    "min": -3,
+    "max": 3,
+    "step": 0.05
+   },
+   {
+    "key": "direction",
+    "label": "Direction",
+    "type": "select",
+    "default": "forward",
+    "options": [
+     [
+      "forward",
+      "Along the string"
+     ],
+     [
+      "reverse",
+      "Along the string (reversed)"
+     ],
+     [
+      "left",
+      "Left \u2192 right"
+     ],
+     [
+      "right",
+      "Right \u2192 left"
+     ],
+     [
+      "up",
+      "Bottom \u2192 top"
+     ],
+     [
+      "down",
+      "Top \u2192 bottom"
+     ],
+     [
+      "mid_out",
+      "Middle \u2192 both ends (along the string)"
+     ],
+     [
+      "ends_in",
+      "Both ends \u2192 middle (along the string)"
+     ],
+     [
+      "line_out",
+      "Center line \u2192 both sides (mirrored, by position)"
+     ],
+     [
+      "line_in",
+      "Both sides \u2192 center line (mirrored, by position)"
+     ],
+     [
+      "center_out",
+      "Center \u2192 outward in a circle (by position)"
+     ],
+     [
+      "edges_in",
+      "Outside \u2192 center in a circle (by position)"
+     ],
+     [
+      "spin",
+      "Spin around the tree (left \u2192 right across the front)"
+     ],
+     [
+      "spin_rev",
+      "Spin around the tree (right \u2192 left across the front)"
+     ]
+    ]
+   },
+   {
+    "key": "middle",
+    "label": "Middle point (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "middle_y",
+    "label": "Middle point, top to bottom (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#ec407a"
+ },
+ {
+  "id": "fireworks",
+  "name": "Fireworks",
+  "params": [
+   {
+    "key": "colors",
+    "label": "Colors",
+    "type": "colors",
+    "default": [
+     "#ff2020",
+     "#20ff40",
+     "#ffffff",
+     "#ffd000"
+    ]
+   },
+   {
+    "key": "background",
+    "label": "Background",
+    "type": "color",
+    "default": "#000000"
+   },
+   {
+    "key": "rate",
+    "label": "Bursts per second",
+    "type": "number",
+    "default": 1.5,
+    "min": 0.2,
+    "max": 8,
+    "step": 0.1
+   },
+   {
+    "key": "size",
+    "label": "Burst size",
+    "type": "number",
+    "default": 0.35,
+    "min": 0.05,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "life",
+    "label": "Burst length (sec)",
+    "type": "number",
+    "default": 1.2,
+    "min": 0.3,
+    "max": 4,
+    "step": 0.1
+   }
+  ],
+  "color": "#ffca28"
+ },
+ {
+  "id": "spiral",
+  "name": "Spiral / pinwheel",
+  "params": [
+   {
+    "key": "colors",
+    "label": "Colors",
+    "type": "colors",
+    "default": [
+     "#ff0000",
+     "#ffffff"
+    ]
+   },
+   {
+    "key": "arms",
+    "label": "Arms",
+    "type": "number",
+    "default": 2,
+    "min": 1,
+    "max": 8,
+    "step": 1
+   },
+   {
+    "key": "twist",
+    "label": "Twist",
+    "type": "number",
+    "default": 1.5,
+    "min": -6,
+    "max": 6,
+    "step": 0.1
+   },
+   {
+    "key": "speed",
+    "label": "Turns per second",
+    "type": "number",
+    "default": 0.4,
+    "min": -3,
+    "max": 3,
+    "step": 0.05
+   },
+   {
+    "key": "middle",
+    "label": "Center, left to right (0.5 is the middle)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "middle_y",
+    "label": "Center, top to bottom (0.5 is the middle)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#ab47bc"
+ },
+ {
+  "id": "palette",
+  "name": "Color cycle",
+  "params": [
+   {
+    "key": "colors",
+    "label": "Colors",
+    "type": "colors",
+    "default": [
+     "#ff0000",
+     "#00ff00",
+     "#ffffff"
+    ]
+   },
+   {
+    "key": "hold",
+    "label": "Seconds per color",
+    "type": "number",
+    "default": 2,
+    "min": 0.1,
+    "max": 30,
+    "step": 0.1
+   },
+   {
+    "key": "spread",
+    "label": "Ripple along the lights",
+    "type": "number",
+    "default": 0,
+    "min": 0,
+    "max": 3,
+    "step": 0.05
+   },
+   {
+    "key": "direction",
+    "label": "Direction",
+    "type": "select",
+    "default": "forward",
+    "options": [
+     [
+      "forward",
+      "Along the string"
+     ],
+     [
+      "reverse",
+      "Along the string (reversed)"
+     ],
+     [
+      "left",
+      "Left \u2192 right"
+     ],
+     [
+      "right",
+      "Right \u2192 left"
+     ],
+     [
+      "up",
+      "Bottom \u2192 top"
+     ],
+     [
+      "down",
+      "Top \u2192 bottom"
+     ],
+     [
+      "mid_out",
+      "Middle \u2192 both ends (along the string)"
+     ],
+     [
+      "ends_in",
+      "Both ends \u2192 middle (along the string)"
+     ],
+     [
+      "line_out",
+      "Center line \u2192 both sides (mirrored, by position)"
+     ],
+     [
+      "line_in",
+      "Both sides \u2192 center line (mirrored, by position)"
+     ],
+     [
+      "center_out",
+      "Center \u2192 outward in a circle (by position)"
+     ],
+     [
+      "edges_in",
+      "Outside \u2192 center in a circle (by position)"
+     ],
+     [
+      "spin",
+      "Spin around the tree (left \u2192 right across the front)"
+     ],
+     [
+      "spin_rev",
+      "Spin around the tree (right \u2192 left across the front)"
+     ]
+    ]
+   },
+   {
+    "key": "middle",
+    "label": "Middle point (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "middle_y",
+    "label": "Middle point, top to bottom (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#7e57c2"
+ },
+ {
+  "id": "music_pulse",
+  "name": "\u266a Pulse to the music",
+  "params": [
+   {
+    "key": "colors",
+    "label": "Colors (next one on each beat)",
+    "type": "colors",
+    "default": [
+     "#ff0000",
+     "#00ff00",
+     "#ffffff"
+    ]
+   },
+   {
+    "key": "every",
+    "label": "Change color",
+    "type": "select",
+    "default": "beat",
+    "options": [
+     [
+      "beat",
+      "Every beat"
+     ],
+     [
+      "bar",
+      "Every bar"
+     ],
+     [
+      "never",
+      "Never"
+     ]
+    ]
+   },
+   {
+    "key": "gain",
+    "label": "Sensitivity",
+    "type": "number",
+    "default": 1.2,
+    "min": 0.2,
+    "max": 4,
+    "step": 0.1
+   },
+   {
+    "key": "min",
+    "label": "Dimmest (% brightness when silent)",
+    "type": "number",
+    "default": 15,
+    "min": 0,
+    "max": 100,
+    "step": 1
+   },
+   {
+    "key": "max",
+    "label": "Brightest (% brightness at the loudest)",
+    "type": "number",
+    "default": 100,
+    "min": 0,
+    "max": 100,
+    "step": 1
+   }
+  ],
+  "color": "#e91e63"
+ },
+ {
+  "id": "music_bass",
+  "name": "\u266a Bass hits",
+  "params": [
+   {
+    "key": "color",
+    "label": "Flash color",
+    "type": "color",
+    "default": "#ffffff"
+   },
+   {
+    "key": "background",
+    "label": "Between hits",
+    "type": "color",
+    "default": "#200010"
+   },
+   {
+    "key": "gain",
+    "label": "Sensitivity",
+    "type": "number",
+    "default": 1.5,
+    "min": 0.2,
+    "max": 5,
+    "step": 0.1
+   },
+   {
+    "key": "min",
+    "label": "Weakest (% flash color between hits)",
+    "type": "number",
+    "default": 0,
+    "min": 0,
+    "max": 100,
+    "step": 1
+   },
+   {
+    "key": "max",
+    "label": "Strongest (% flash color on the biggest hit)",
+    "type": "number",
+    "default": 100,
+    "min": 0,
+    "max": 100,
+    "step": 1
+   }
+  ],
+  "color": "#ad1457"
+ },
+ {
+  "id": "music_vu",
+  "name": "\u266a Level meter",
+  "params": [
+   {
+    "key": "low",
+    "label": "Quiet color",
+    "type": "color",
+    "default": "#00ff40"
+   },
+   {
+    "key": "high",
+    "label": "Loud color",
+    "type": "color",
+    "default": "#ff0000"
+   },
+   {
+    "key": "background",
+    "label": "Unlit",
+    "type": "color",
+    "default": "#000000"
+   },
+   {
+    "key": "gain",
+    "label": "Sensitivity",
+    "type": "number",
+    "default": 1.2,
+    "min": 0.2,
+    "max": 4,
+    "step": 0.1
+   },
+   {
+    "key": "min",
+    "label": "Shortest (% lit when silent)",
+    "type": "number",
+    "default": 0,
+    "min": 0,
+    "max": 100,
+    "step": 1
+   },
+   {
+    "key": "max",
+    "label": "Longest (% lit at the loudest)",
+    "type": "number",
+    "default": 100,
+    "min": 0,
+    "max": 100,
+    "step": 1
+   },
+   {
+    "key": "from",
+    "label": "Grow from",
+    "type": "select",
+    "default": "start",
+    "options": [
+     [
+      "start",
+      "One end"
+     ],
+     [
+      "center",
+      "The middle"
+     ]
+    ]
+   },
+   {
+    "key": "direction",
+    "label": "Direction",
+    "type": "select",
+    "default": "forward",
+    "options": [
+     [
+      "forward",
+      "Along the string"
+     ],
+     [
+      "reverse",
+      "Along the string (reversed)"
+     ],
+     [
+      "left",
+      "Left \u2192 right"
+     ],
+     [
+      "right",
+      "Right \u2192 left"
+     ],
+     [
+      "up",
+      "Bottom \u2192 top"
+     ],
+     [
+      "down",
+      "Top \u2192 bottom"
+     ],
+     [
+      "mid_out",
+      "Middle \u2192 both ends (along the string)"
+     ],
+     [
+      "ends_in",
+      "Both ends \u2192 middle (along the string)"
+     ],
+     [
+      "line_out",
+      "Center line \u2192 both sides (mirrored, by position)"
+     ],
+     [
+      "line_in",
+      "Both sides \u2192 center line (mirrored, by position)"
+     ],
+     [
+      "center_out",
+      "Center \u2192 outward in a circle (by position)"
+     ],
+     [
+      "edges_in",
+      "Outside \u2192 center in a circle (by position)"
+     ],
+     [
+      "spin",
+      "Spin around the tree (left \u2192 right across the front)"
+     ],
+     [
+      "spin_rev",
+      "Spin around the tree (right \u2192 left across the front)"
+     ]
+    ]
+   },
+   {
+    "key": "middle",
+    "label": "Middle point (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "middle_y",
+    "label": "Middle point, top to bottom (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "bulbs",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#43a047"
+ },
+ {
+  "id": "music_chase",
+  "name": "\u266a Beat chase",
+  "params": [
+   {
+    "key": "colors",
+    "label": "Colors",
+    "type": "colors",
+    "default": [
+     "#ff0000",
+     "#00ff00",
+     "#ffffff"
+    ]
+   },
+   {
+    "key": "size",
+    "label": "Lights per color",
+    "type": "number",
+    "default": 1,
+    "min": 1,
+    "max": 30,
+    "step": 1
+   },
+   {
+    "key": "steps",
+    "label": "Jumps per beat",
+    "type": "number",
+    "default": 1,
+    "min": 0.25,
+    "max": 4,
+    "step": 0.25
+   },
+   {
+    "key": "direction",
+    "label": "Direction",
+    "type": "select",
+    "default": "forward",
+    "options": [
+     [
+      "forward",
+      "Along the string"
+     ],
+     [
+      "reverse",
+      "Along the string (reversed)"
+     ],
+     [
+      "left",
+      "Left \u2192 right"
+     ],
+     [
+      "right",
+      "Right \u2192 left"
+     ],
+     [
+      "up",
+      "Bottom \u2192 top"
+     ],
+     [
+      "down",
+      "Top \u2192 bottom"
+     ],
+     [
+      "mid_out",
+      "Middle \u2192 both ends (along the string)"
+     ],
+     [
+      "ends_in",
+      "Both ends \u2192 middle (along the string)"
+     ],
+     [
+      "line_out",
+      "Center line \u2192 both sides (mirrored, by position)"
+     ],
+     [
+      "line_in",
+      "Both sides \u2192 center line (mirrored, by position)"
+     ],
+     [
+      "center_out",
+      "Center \u2192 outward in a circle (by position)"
+     ],
+     [
+      "edges_in",
+      "Outside \u2192 center in a circle (by position)"
+     ],
+     [
+      "spin",
+      "Spin around the tree (left \u2192 right across the front)"
+     ],
+     [
+      "spin_rev",
+      "Spin around the tree (right \u2192 left across the front)"
+     ]
+    ]
+   },
+   {
+    "key": "middle",
+    "label": "Middle point (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "middle_y",
+    "label": "Middle point, top to bottom (0.5 is the center)",
+    "type": "number",
+    "default": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01
+   },
+   {
+    "key": "group",
+    "label": "Bulbs in each light",
+    "type": "select",
+    "default": "light",
+    "options": [
+     [
+      "bulbs",
+      "Each bulb its own color"
+     ],
+     [
+      "light",
+      "Whole light one color"
+     ]
+    ]
+   }
+  ],
+  "color": "#ff7043"
+ },
+ {
+  "id": "music_sparkle",
+  "name": "\u266a Sparkle with the music",
+  "params": [
+   {
+    "key": "color",
+    "label": "Sparkle color",
+    "type": "color",
+    "default": "#ffffff"
+   },
+   {
+    "key": "background",
+    "label": "Base color",
+    "type": "color",
+    "default": "#002010"
+   },
+   {
+    "key": "gain",
+    "label": "Sensitivity",
+    "type": "number",
+    "default": 1.2,
+    "min": 0.2,
+    "max": 4,
+    "step": 0.1
+   },
+   {
+    "key": "min",
+    "label": "Fewest (% of lights sparkling when silent)",
+    "type": "number",
+    "default": 0,
+    "min": 0,
+    "max": 100,
+    "step": 1
+   },
+   {
+    "key": "max",
+    "label": "Most (% of lights sparkling at the loudest)",
+    "type": "number",
+    "default": 70,
+    "min": 0,
+    "max": 100,
+    "step": 1
+   }
+  ],
+  "color": "#26a69a"
+ },
+ {
+  "id": "off",
+  "name": "Off (blackout)",
+  "params": [],
+  "color": "#263238"
+ }
+]
