@@ -28,6 +28,14 @@ files it points to.
 - Plain words to the owner. Product questions to them, code questions decided yourself.
 - Commit to your own branch; the owner decides what is uploaded and merged.
 
+## First check: the engine on Windows
+
+In `engine/`, run `cargo test --release`. The test `golden` draws about 5,400 frames of made-up shows and compares
+them with the colors today's server draws. On the server every color matches exactly. On Windows the math library is
+different, so a color may now and then be 1 out of 255 off; the test allows that and prints how often. Report the
+line it prints ("N frames compared; ...") to the owner and in `PC-REQUESTS.md`. If it fails, stop and report: the PC
+and the house would draw the same show differently.
+
 ## First job (stage 7 prep)
 
 Install nothing beyond OpenRGB. Run OpenRGB (as administrator once, for the motherboard) and report to the owner, in
