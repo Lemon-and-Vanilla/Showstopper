@@ -133,7 +133,11 @@ fn follow(app: &App, base: &str) -> Option<()> {
                     let play = joined(base, &answer, gap);
                     st = lock(&app.state);
                     let ok = play.is_some();
-                    st.house = play;
+                    // the same show, only edited: what is known of it plays on until it can be fetched
+                    if ok || shown.as_ref().is_none_or(|s| s.0 != which.0) {
+                        st.house = play;
+                    }
+                    crate::log::note("house show", if ok { "Playing along." } else { "It couldn't be fetched or drawn; asking again." });
                     if !ok {
                         drop(st);
                         std::thread::sleep(Duration::from_secs(1));
@@ -240,6 +244,8 @@ fn set_leds(app: &App, id: &str, leds: u64) {
     st.rescan = true;
 }
 
+const MOST_SONG: u64 = 80 << 20;
+
 /// Copy one house show, its song and its beats to the PC
 fn copy_show(app: &App, base: &str, id: &str) -> Option<()> {
     let mut show = get(base, &format!("/api/shows/{id}"))?;
@@ -254,7 +260,10 @@ fn copy_show(app: &App, base: &str, id: &str) -> Option<()> {
             return None;
         }
         let mut bytes = vec![];
-        agent(120).get(&format!("{base}/media/{name}")).call().ok()?.into_reader().take(80 << 20).read_to_end(&mut bytes).ok()?;
+        agent(120).get(&format!("{base}/media/{name}")).call().ok()?.into_reader().take(MOST_SONG + 1).read_to_end(&mut bytes).ok()?;
+        if bytes.len() as u64 > MOST_SONG {
+            return None; // half a song is no song
+        }
         std::fs::write(dir.join(name), bytes).ok()?;
     }
     // the house's lights aren't the PC's: clips on them move to the whole display, and its sets and rooms are dropped

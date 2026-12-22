@@ -153,6 +153,9 @@ fn a_dropped_connection_or_the_next_show_leaves_no_gap() {
     assert!(lock(&house).hellos.len() > hellos, "it said hello again");
     lock(&house).answer = play(0, 2); // the next show of a list
     steady("the next show", 1.5);
+    lock(&house).fail = vec![("/api/pc/show/s1", 1)];
+    lock(&house).answer = play(5, 3); // edited while it plays, and the first try to fetch it fails
+    steady("an edit that can't be fetched at once", 2.5);
     done(app);
 }
 
