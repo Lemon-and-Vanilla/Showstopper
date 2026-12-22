@@ -77,6 +77,7 @@ function draw() {
   $("#stop").hidden = !test;
   keepFocus($("main"), () => {
     $("#found").replaceChildren(...lights.filter((l) => !l.header).map((l) => card(l.id, l.name, l.online ? `${l.keys ? l.keys.filter(Boolean).length : l.px.length} lights` : "Not answering")));
+    if (!lights.length) $("#found").append(html("p", { className: "note", textContent: "No lights found yet. Is OpenRGB running?" }));
     $("#plugs").replaceChildren(...headers.map(plug));
   });
   drawMoving();

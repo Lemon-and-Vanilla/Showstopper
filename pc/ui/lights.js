@@ -49,6 +49,8 @@ function slider(key, name, [min, max, step], value, words, done, moving) {
   s.onchange = () => done(+s.value);
   return html("label", { className: "fld" }, html("span", { className: "kv" }, html("span", { textContent: name }), said), s);
 }
+/** Something in the side panel is being filled in or dragged: not the moment to draw it anew */
+const inUse = () => document.activeElement?.matches("#panel input:not([type=range]), #panel select") || !!document.querySelector("#panel input:active");
 const section = (title, ...kids) => html("section", { className: "sec" }, ...(title ? [html("div", { className: "eyebrow", textContent: title })] : []), ...kids);
 /** A round button for any color */
 function anyColor(key, value, pick, className = "sw any", title = "Any color") {

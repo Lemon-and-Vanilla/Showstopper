@@ -99,7 +99,7 @@ let saving = Promise.resolve(), edits = 0, painting = false;
 function keep(change, which = id) {
   const mine = ++edits;
   // an answer that is older than what is on the screen is not shown
-  saving = saving.then(() => api("pc/devices", { id: which, ...change })).then((s) => { if (mine === edits && !painting) take(s); }, (e) => { fail(e); last = ""; });
+  saving = saving.then(() => api("pc/devices", { id: which, ...change })).then((s) => { if (mine === edits && !painting) take(s); return true; }, (e) => { fail(e); last = ""; return false; });
   return saving;
 }
 /** A design hidden by picking one color elsewhere is replaced only if the owner says so */
@@ -108,7 +108,6 @@ function mayPaint() {
   if (!l) return false;
   if (!l.design || l.painted) return true;
   if (!confirm("This replaces the design you made for this device before. To get that one back instead, press Cancel, then Bring back my design.")) return false;
-  l.painted = true;
   return true;
 }
 const remember = () => { undo.push([...light().px]); if (undo.length > 100) undo.shift(); redo = []; };
@@ -123,6 +122,7 @@ function fillWith(which, colorOf) {
 }
 function saveDesign() {
   settle(light());
+  light().painted = true;
   paint();
   tools();
   keep({ px: light().px });
@@ -154,7 +154,7 @@ function dab(i, x, y) {
 }
 /** Clicking a light can also pick up its color, or show where it is */
 function other(i) {
-  if (test?.id === id && Number.isInteger(test.how)) { keep({ test: i }); return true; }
+  if (tab === "setup" && test?.id === id && Number.isInteger(test.how)) { keep({ test: i }); return true; }
   if (tool !== "pick") return false;
   brush = live ? "#" + (frame[id] || "").slice(i * 6, i * 6 + 6) : light().px[i];
   tool = "brush";
@@ -256,11 +256,12 @@ function dragging(move, done) {
   edits++;
   painting = true;
   const end = () => {
-    removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+    removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
     painting = false;
     done();
   };
-  addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+  const go = (ev) => ev.buttons ? move(ev) : end(); // a question box can swallow the letting go
+  addEventListener("pointermove", go); addEventListener("pointerup", end); addEventListener("pointercancel", end);
 }
 board.onpointerdown = (e) => {
   const i = under(e), end = e.target.dataset?.end;
@@ -296,7 +297,7 @@ board.onkeydown = (e) => {
     document.activeElement.setAttribute("tabindex", -1);
     next.setAttribute("tabindex", 0);
     next.focus();
-  } else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!other(shapes[at].i) && !live) fillWith([...covered(shapes[at].i)], () => brush); }
+  } else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!other(shapes[at].i) && !live && tool === "brush") fillWith([...covered(shapes[at].i)], () => brush); }
 };
 function step(from, to) {
   const px = from.pop();
@@ -381,11 +382,13 @@ const TABS = {
     bar.style.background = barOf(grad.colors, grad.sharp);
     const copyTo = (x) => {
       if ((x.painted || x.design) && !confirm(`This replaces the design on ${x.name}.`)) return;
-      keep({ px: fitted(l, x) }, x.id).then(() => say(`Copied to ${x.name}.`));
+      const px = fitted(l, x);
+      settle({ ...x, px });
+      keep({ px }, x.id).then((ok) => ok && say(`Copied to ${x.name}.`));
     };
     return [
       section("Where", html("div", { className: "btns" }, ...g.map(([name]) => button("part " + name, name, () => { part = name; panel(); }, { "aria-pressed": name === part || (!groups(l)[part]?.length && name === "Everything") })))),
-      section("Color", swatches("color", brush, (c) => { brush = c; if (tool !== "brush") { tool = "brush"; ends = null; drawEnds(); } if (live) setLive(false); all(); }, [["Off", "#000000"]]), html("div", { className: "btns" }, button("fill", `Fill ${part === "Everything" ? "everything" : part} with it`, () => fillWith(chosen(l), () => brush)))),
+      section("Color", swatches("color", brush, (c) => { brush = c; if (tool !== "brush") { tool = "brush"; ends = null; drawEnds(); } if (live) setLive(false); all(); }, [["Off", "#000000"]]), html("div", { className: "btns" }, button("fill", `Fill ${part === "Everything" ? "everything" : part} with it`, () => { ends = null; drawEnds(); fillWith(chosen(l), () => brush); }))),
       section("Gradient", bar, stops("stop", grad.colors, (colors) => regrad({ colors })),
         seg("sharp", "How its colors meet", [["smooth", "Smooth"], ["stripes", "Stripes"]], grad.sharp ? "stripes" : "smooth", (v) => regrad({ sharp: v === "stripes" })),
         seg("repeat", "Past its end", [["once", "Once"], ["again", "Repeat"], ["back", "Back and forth"]], grad.repeat, (v) => regrad({ repeat: v })),
@@ -400,7 +403,7 @@ const TABS = {
     ];
   },
   effects(l) {
-    const across = desk?.on === true, whole = span === "all", fx = across && whole ? { kind: "show", ...desk } : l.fx || {}, covered = across && !whole;
+    const across = desk?.on === true, whole = span === "all", fx = whole ? (across ? { kind: "show", ...desk } : {}) : l.fx || {}, covered = across && !whole;
     const set = (next) => { if (!live) setLive(true); return whole ? send("pc/across", { on: !!next, ...next }) : keep({ fx: next }); };
     const send = (path, body) => { const mine = ++edits; saving = saving.then(() => api(path, body)).then((s) => { if (mine === edits) take(s); }, fail); };
     const parts = [section("", seg("span", "Where the effect goes", [["one", "This device"], ["all", "Whole desk"]], span, (v) => { span = v; panel(); }))];
@@ -549,14 +552,20 @@ function take(s) {
   cards();
   all();
 }
-const load = () => { const asked = edits; return api("pc/devices").then((s) => { if (asked === edits && !painting) take(s); }); };
+/** Asked in turn with the changes, so an old answer can't undo a newer one */
+function load() {
+  let asked;
+  const got = saving.then(() => { asked = edits; return api("pc/devices"); }).then((s) => { if (asked === edits && !painting) take(s); });
+  saving = got.catch(() => {});
+  return got;
+}
 addEventListener("hashchange", () => load().catch(fail));
 load().catch(fail);
 api("pc/shelf").then((s) => { shelf = s; panel(); }, fail);
 api("effects").then((e) => { effects = e.filter((x) => !x.id.startsWith("music_") && !["off", "paint", "solid"].includes(x.id)); panel(); }, fail);
 watchLights((f) => { frame = f; if (live) paint(); });
 // lights that turn up later, and changes made elsewhere
-setInterval(() => { if (!painting && !document.querySelector("dialog[open]") && !document.activeElement?.matches("#panel input, #panel select")) saving.then(load).catch(() => {}); }, 3000);
+setInterval(() => { if (!painting && !document.querySelector("dialog[open]") && !inUse()) load().catch(() => {}); }, 3000);
 </script>
 </body>
 </html>

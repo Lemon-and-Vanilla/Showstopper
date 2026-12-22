@@ -173,8 +173,8 @@ function light() {
     if (!d) continue;
     // two spots in the device's own picture, and where they are on the desk
     const bits = drawingOf(d).bits, [from, to, a, b] = l.shape === "grid" ? [[20, 20], d.keys ? [880, 240] : [d.grid[1] * 40 - 20, d.grid[0] * 40 - 20], h[0], h[3]] : l.shape === "loop" ? [[0, 0], [800, 450], h[0], h[3]] : l.shape === "ring" ? [[-170, -170], [170, 170], h[0], h[1]] : [[20, bits[0].y], [d.px.length * 40 - 20, bits[0].y], h[0], h[1]];
-    const level = l.shape === "ring" || l.shape === "strip" ? l.shape === "ring" || Math.abs(a[1] - b[1]) < 3 : [h[1], h[2]].every((c, i) => Math.abs(c[0] - (i ? a : b)[0]) < 3 && Math.abs(c[1] - (i ? b : a)[1]) < 3);
-    if (!level) { // tilted: plain dots
+    const level = l.shape === "ring" || l.shape === "strip" ? l.shape === "ring" || d.px.length > 2 && h.length === 2 && Math.abs(a[1] - b[1]) < 3 : [h[1], h[2]].every((c, i) => Math.abs(c[0] - (i ? a : b)[0]) < 3 && Math.abs(c[1] - (i ? b : a)[1]) < 3);
+    if (!level) { // tilted, bent or tiny: plain dots
       l.bulbs.forEach(([x, y], i) => { p.fillStyle = "#" + (px.slice(i * 6, i * 6 + 6) || "20262b"); p.beginPath(); p.arc(x, y, Math.min(9, gap(l) * .4), 0, 7); p.fill(); });
       continue;
     }
@@ -197,7 +197,10 @@ function fill() {
   const header = l && settings.headers?.find((h) => h.id === l.light);
   if (header) {
     const n = put(html("input", { type: "number", min: 0, max: header.max, value: header.leds, ariaLabel: "Number of lights on it" }), "leds");
-    n.onchange = () => n.value !== "" && api("pc/settings", { light: l.light, leds: +n.value }).then(load, fail);
+    n.onchange = () => {
+      if (n.value === "" || +n.value === 0 && !confirm(`Stop using ${l.name}? Its place on My setup is forgotten.`)) { n.value = header.leds; return; }
+      api("pc/settings", { light: l.light, leds: +n.value }).then(() => setTimeout(() => load().catch(fail), 1500), fail);
+    };
     extra.push(section("Number of lights on it", n));
   }
   const busy = { screen: "Immersive mode is on", music: "Music lights are on" }[settings.mode] || (settings.playing && "A show is playing");
@@ -249,8 +252,9 @@ async function check() {
   const [st, se] = await Promise.all([api("states"), api("pc/settings")]);
   const same = JSON.stringify([st, se.mode, se.playing]) === JSON.stringify([states, settings.mode, settings.playing]);
   if (Object.keys(st).join() !== Object.keys(states).join()) return load();
+  if (same || inUse()) return; // looked at again next time
   states = st; settings = se;
-  if (!same && !$("#panel").contains(document.activeElement)) panel();
+  panel();
 }
 load().catch(fail);
 watchLights((f) => { frame = f; paint(); });

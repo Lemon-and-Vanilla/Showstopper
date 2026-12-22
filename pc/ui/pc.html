@@ -89,8 +89,8 @@ function show(s) {
   last = s;
   for (const [key] of MODES) $(`[data-key="mode ${key}"]`).setAttribute("aria-pressed", s.mode === key);
   $("#music").hidden = s.mode !== "music";
-  if (document.activeElement !== $("#apps")) $("#apps").value = s.music_apps.join(", ");
-  if (document.activeElement !== $("#server")) $("#server").value = s.server;
+  // what was typed stays until it's saved
+  for (const [box, text] of [[$("#apps"), s.music_apps.join(", ")], [$("#server"), s.server]]) if (document.activeElement !== box && box.value === box.defaultValue) box.value = box.defaultValue = text;
   if (document.activeElement !== $("#away")) $("#away").replaceChildren(...[...new Set([...AWAY, s.away])].sort((a, b) => a - b).map((m) => html("option", { value: m, textContent: minutes(m), selected: m === s.away })));
   $("#status").textContent = (s.playing ? "A show is playing. " : "") + (s.openrgb ? "Connected to OpenRGB." : "OpenRGB isn't running, so the keyboard and fan can't be changed.")
     + (s.server ? (s.server_online ? " Connected to the house." : " No connection to the server.") : "");
@@ -123,15 +123,16 @@ function showSaved(s) {
     const mode = { screen: "Immersive", music: "Music" }[k.mode] || "Your colors";
     const scene = (cv, t) => k.mode === "off" ? drawDesk(cv, lights, (l, b) => resting(l, { painted: false, ...k.idle[l.id] }, k.desk_fx, t)(b))
       : k.mode === "music" ? drawDesk(cv, lights, (l, b) => fromFilm("look:" + (k.idle[l.id]?.music || l.music), l, b, t)) : SCENES[k.mode]?.(cv, t);
-    const card = pickCard("saved " + k.id, k.name, mode, scene, false, () => pc("looks/" + k.id, {}).then((x) => { show(x); $("#status").textContent = `${k.name} is on.`; return pc("devices").then(showLooks); }).catch(fail));
+    const card = pickCard("saved " + k.id, k.name, mode, scene, false, () => (k.mode === "off" || !last.playing || confirm("This will stop the show.")) && pc("looks/" + k.id, {}).then((x) => { show(x); $("#status").textContent = `${k.name} is on.`; return pc("devices").then(showLooks); }).catch(fail));
     card.removeAttribute("aria-pressed");
     return html("div", {}, card, html("div", { className: "row", style: "margin-top:6px" }, button("rename " + k.id, "Rename", async () => { const name = await askName("Rename this look", k.name); if (name) put1({ rename: k.id, name }); }),
       button("remove " + k.id, "Remove", () => confirm(`Remove the look ${k.name}?`) && put1({ remove: k.id }))));
   })));
 }
 $("#saveLook").onclick = async () => { const name = await askName("Save the desk as a look"); if (name) pc("shelf", { kind: "looks", name }).then(showSaved, fail); };
-$("#saveApps").onclick = () => pc("settings", { music_apps: $("#apps").value.split(",").map((a) => a.trim()).filter(Boolean) }).then(show, fail);
-$("#saveServer").onclick = () => pc("settings", { server: $("#server").value.trim() }).then(show, fail);
+const saved = (box) => (s) => { $(box).defaultValue = $(box).value; show(s); };
+$("#saveApps").onclick = () => pc("settings", { music_apps: $("#apps").value.split(",").map((a) => a.trim()).filter(Boolean) }).then(saved("#apps"), fail);
+$("#saveServer").onclick = () => pc("settings", { server: $("#server").value.trim() }).then(saved("#server"), fail);
 $("#saveMouse").onclick = () => {
   if (!confirm("This writes the color into the mouse's memory, along with its other settings such as DPI. Changing it now and then is fine. If the mouse feels different afterward, set its DPI again in its own app. Save it?")) return;
   pc("mouse", { color: $("#mouseColor").value }).then(() => { $("#status").textContent = "Sent to the mouse."; }, fail);
