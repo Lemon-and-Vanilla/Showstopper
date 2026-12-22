@@ -31,8 +31,8 @@ The first pass only read the list. A color test followed (below).
 
 - Apex 7: **lit** (all sent red, the owner saw red).
 - Graphics card: sent green; the owner says the card has no lights. Leave it out.
-- Motherboard: sent blue; the owner saw one light on the CPU fan turn blue. Which header drives it, and whether the
-  fan has more lights, is not yet known.
+- Motherboard: sent blue; the owner saw one light on the CPU fan turn blue. A second test sized `JRAINBOW1` and `JRAINBOW2` to 40 LEDs each (then back to 0): the fan
+  turned `JRAINBOW1`'s color, so the CPU fan is on **`JRAINBOW1`** and addressable. Its LED count is not yet known.
 
 ### Open points
 
