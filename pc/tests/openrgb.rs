@@ -4,7 +4,7 @@ use serde_json::json;
 use showstopper_pc::player::{lock, App};
 use showstopper_pc::store::Store;
 use std::sync::{Arc, Mutex};
-use standin::{board, mouse, openrgb, strip};
+use standin::{board, mouse, openrgb, strip, Dev};
 use std::time::{Duration, Instant};
 
 fn pc(name: &str, port: u16) -> Arc<App> {
@@ -79,6 +79,32 @@ fn one_press_saves_the_mouse_one_color_and_only_when_it_is_there() {
     lock(&rgb).shift(vec![strip()]);
     until("the mouse is gone", 3, || lock(&app.state).devices.len() == 1);
     assert_eq!(press(&app), 409);
+    let _ = std::fs::remove_dir_all(lock(&app.store).dir.clone());
+}
+
+#[test]
+fn a_second_keyboard_or_hub_does_not_take_over_the_first() {
+    let keys = |name| Dev { name, kind: 5, modes: vec![("Direct", 0)], active: 0, zones: vec![("Keyboard", 60, 60, 60)] };
+    let hub = |name, now| Dev { name, zones: vec![("Channel 1", 0, 120, now)], ..board() };
+    let (port, rgb) = openrgb(vec![keys("Old"), hub("Hub A", 0)]);
+    let app = pc("second", port);
+    let on = |id: &str| { let st = lock(&app.state); st.lights.iter().find(|l| l.id == id).and_then(|l| st.devices.iter().find(|d| d.index == l.device)).map(|d| d.name.clone()) };
+    until("the keyboard is found", 6, || on("pc-keyboard").as_deref() == Some("Old"));
+    // the new ones come first in OpenRGB's list, or are plugged in next to the old ones
+    lock(&app.store).data["settings"]["zones"] = json!({"pc-channel-1": 0, "pc-channel-1-2": 10});
+    lock(&rgb).shift(vec![keys("New"), keys("Old"), hub("Hub A", 10), hub("Hub B", 0)]);
+    until("both are found", 6, || on("pc-keyboard-2").is_some() && on("pc-channel-1-2").is_some());
+    assert_eq!((on("pc-keyboard").as_deref(), on("pc-keyboard-2").as_deref()), (Some("Old"), Some("New")));
+    until("the first hub's plug is off", 5, || lock(&rgb).devices[2].zones[0].3 == 0);
+    let sizes = || lock(&rgb).got.iter().filter(|g| g.0 == 1000 && g.1 == "Hub B").count();
+    std::thread::sleep(Duration::from_secs(5));
+    let now = lock(&rgb).devices[3].zones[0].3;
+    assert_eq!((now, sizes()), (10, 1), "the second keeps its lights, set once");
+    // the old one is gone for good: the new one takes its place
+    lock(&rgb).shift(vec![keys("New")]);
+    until("the new one is the keyboard", 5, || on("pc-keyboard").as_deref() == Some("New"));
+    lock(&rgb).shift(vec![keys("New"), keys("Old")]); // no: OpenRGB was only slow to find it
+    until("the old one is back in its place", 5, || on("pc-keyboard").as_deref() == Some("Old") && on("pc-keyboard-2").as_deref() == Some("New"));
     let _ = std::fs::remove_dir_all(lock(&app.store).dir.clone());
 }
 

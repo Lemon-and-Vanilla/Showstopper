@@ -195,7 +195,7 @@ fn settings(app: &App) -> Value {
     let st = lock(&app.state);
     let lights: Vec<Value> = st.lights.iter().map(|l| json!({"id": l.id, "name": l.name, "header": l.header, "leds": l.leds})).collect();
     let counts = s["zones"].as_object().cloned().unwrap_or_default();
-    let headers: Vec<Value> = lights::headers(&st.devices, &counts).into_iter().map(|(id, name, leds, max)| json!({"id": id, "name": name, "leds": leds, "max": max.min(120)})).collect();
+    let headers: Vec<Value> = lights::headers(&st.devices, &counts).into_iter().map(|h| json!({"id": h.id, "name": h.name, "leds": h.leds, "max": h.max.min(120)})).collect();
     json!({
         "mode": s["mode"].as_str().unwrap_or("off"), "server": server.unwrap_or_default(), "server_online": st.server_online,
         "music_apps": s["music_apps"].as_array().cloned().unwrap_or_else(|| vec![json!(crate::music::DEFAULT_APPS[0])]),
@@ -210,10 +210,10 @@ fn set_leds(app: &App, id: &str, leds: u64) {
         return;
     }
     let counts = lock(&app.store).data["settings"]["zones"].as_object().cloned().unwrap_or_default();
-    let header = lights::headers(&lock(&app.state).devices, &counts).into_iter().find(|h| h.0 == id);
+    let header = lights::headers(&lock(&app.state).devices, &counts).into_iter().find(|h| h.id == id);
     let light = match (strip, header) {
         (Some(l), _) => lights::PcLight { leds: leds as usize, ..l },
-        (_, Some((_, name, _, max))) => lights::PcLight { id: id.into(), name, device: 0, zone: 0, grid: None, leds: (leds as usize).min(max).min(120), header: true },
+        (_, Some(h)) => lights::PcLight { leds: (leds as usize).min(h.max).min(120), id: h.id, name: h.name, device: h.device, zone: h.zone, grid: None, header: true },
         _ => return,
     };
     let mut store = lock(&app.store);

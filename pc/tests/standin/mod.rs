@@ -106,7 +106,9 @@ fn serve(mut s: TcpStream, rgb: &Mutex<Rgb>) {
         let word = |i: usize| u32::from_le_bytes(head[i..i + 4].try_into().unwrap());
         let (dev, packet) = (word(4) as usize, word(8));
         let mut body = vec![0; word(12) as usize];
-        s.read_exact(&mut body).unwrap();
+        if s.read_exact(&mut body).is_err() {
+            return; // hung up halfway
+        }
         let mut r = lock(rgb);
         let name = r.devices.get(dev).map_or("", |d| d.name);
         r.got.push((packet, name, body.clone()));

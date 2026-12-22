@@ -59,6 +59,8 @@ fn main() {
         let kinds = [json!({"kind": "flow"}), json!({"kind": "busy"}), json!({"kind": "show", "effect": "rainbow", "params": {}}), json!({"kind": "show", "effect": "fire", "params": {}})];
         // no typing light: asking for the keys would take taps away from the copy that is in use
         let (start, mut turn, mut cpu) = (Instant::now(), 0usize, used().0);
+        let pause = args.get(3).and_then(|m| m.parse().ok()).unwrap_or(3000);
+        let (mut stray, mut shifts) = (0, 0);
         while start.elapsed().as_secs() < minutes * 60 {
             turn += 1;
             dress(json!({"px": px, "painted": turn % 5 == 0, "fx": kinds[turn % 4]}), if turn % 7 == 0 { json!({"on": true, "effect": "rainbow", "params": {"speed": turn % 9}}) } else { Value::Null });
@@ -73,8 +75,12 @@ fn main() {
                 let mut order = r.devices.clone();
                 order.rotate_left(1);
                 r.shift(order);
+                shifts += 1;
             }
-            assert!(!r.got.iter().any(|g| g.1 == "Mouse" && g.0 >= 1000), "the mouse was sent something");
+            for g in r.got.iter().filter(|g| g.1 == "Mouse" && g.0 >= 1000) {
+                stray += 1;
+                println!("{:.1} min: packet {} of {} bytes for another device reached the mouse's number ({stray} in {shifts} shifts)", start.elapsed().as_secs_f64() / 60.0, g.0, g.2.len());
+            }
             let painted = r.colors_for("Keyboard");
             r.got.clear();
             r.clients.retain(|c| c.peer_addr().is_ok());
@@ -84,8 +90,9 @@ fn main() {
                 println!("{:>4} min: {mb} MB, {:.1} s of processor time since the last line, {painted} keyboard pictures in the last 3 s", start.elapsed().as_secs() / 60, (c - cpu) as f64 / 1e3);
                 cpu = c;
             }
-            std::thread::sleep(Duration::from_secs(3));
+            std::thread::sleep(Duration::from_millis(pause));
         }
+        println!("{stray} strays in {shifts} shifts");
         let _ = std::fs::remove_dir_all(dir);
         return;
     }

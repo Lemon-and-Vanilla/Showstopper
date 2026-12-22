@@ -4,7 +4,7 @@ use crate::effects::Live;
 use crate::lights::{self, PcLight};
 use crate::orgb::{Client, Device};
 use crate::store::Store;
-use serde_json::Value;
+use serde_json::{json, Value};
 use showstopper_engine::{fade_weight, render, render_looped, show_lights, Frame, Geometry, Music};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::collections::HashMap;
@@ -289,6 +289,15 @@ impl App {
     fn scan(&self, client: &mut Client) -> std::io::Result<()> {
         let counts = lock(&self.store).data["settings"]["zones"].as_object().cloned().unwrap_or_default();
         let mut devices = client.devices()?;
+        {
+            let mut store = lock(&self.store);
+            let known = store.data["settings"]["keyboard"].as_str().map(String::from);
+            let now = lights::keep_keyboard(&mut devices, known.as_deref());
+            if now.is_some() && known.is_none() { // the first one ever: while it is away another stands in, and gives way again
+                store.data["settings"]["keyboard"] = json!(now);
+                let _ = store.save();
+            }
+        }
         let mut changed = false;
         // only devices with a light of ours are taken over
         for l in lights::lights(&devices, &counts) {
@@ -309,36 +318,27 @@ impl App {
             }
         }
         // a header switched off here: black it out, then give it no length
-        for (id, _, leds, _) in lights::headers(&devices, &counts) {
-            if leds > 0 || !counts.contains_key(&id) {
-                continue;
+        for h in lights::headers(&devices, &counts).into_iter().filter(|h| h.leds == 0 && counts.contains_key(&h.id)) {
+            let Some(d) = devices.iter().find(|d| d.index == h.device && d.zones[h.zone].count > 0) else { continue };
+            if !client.still(d)? {
+                return Ok(());
             }
-            for d in &devices {
-                let on = lights::headers(std::slice::from_ref(d), &Default::default());
-                for (zi, z) in d.zones.iter().enumerate().filter(|(_, z)| z.max > z.min && z.count > 0) {
-                    if !on.iter().any(|h| h.0 == id && h.1 == lights::header_name(z)) {
-                        continue;
-                    }
-                    if !client.still(d)? {
-                        return Ok(());
-                    }
-                    client.go_direct(d)?;
-                    let start: usize = d.zones[..zi].iter().map(|z| z.count).sum();
-                    let mut out = d.colors.clone();
-                    out.iter_mut().skip(start).take(z.count).for_each(|c| *c = [0; 3]);
-                    client.paint(d, &out)?;
-                    std::thread::sleep(Duration::from_millis(200));
-                    if !client.still(d)? {
-                        return Ok(());
-                    }
-                    client.resize(d, zi, 0)?;
-                    changed = true;
-                }
+            client.go_direct(d)?;
+            let start: usize = d.zones[..h.zone].iter().map(|z| z.count).sum();
+            let mut out = d.colors.clone();
+            out.iter_mut().skip(start).take(d.zones[h.zone].count).for_each(|c| *c = [0; 3]);
+            client.paint(d, &out)?;
+            std::thread::sleep(Duration::from_millis(200));
+            if !client.still(d)? {
+                return Ok(());
             }
+            client.resize(d, h.zone, 0)?;
+            changed = true;
         }
         if changed {
             std::thread::sleep(Duration::from_millis(700));
             devices = client.devices()?;
+            lights::keep_keyboard(&mut devices, lock(&self.store).data["settings"]["keyboard"].as_str());
         }
         let mut st = lock(&self.state);
         let others: Vec<PcLight> = st.lights.iter().filter(|l| l.device == lights::OFF_BOARD).cloned().collect();
@@ -430,7 +430,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+
 
     fn play(dur: f64) -> Play {
         let layout = json!({"fixtures": [{"id": "pc-x", "deviceId": "pc-x", "type": "string", "count": 4, "points": [[0, 0], [100, 0]]}]});

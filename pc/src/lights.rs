@@ -68,39 +68,61 @@ pub fn header_name(z: &Zone) -> String {
     if z.name == "JRAINBOW1" { "CPU fan".into() } else { z.name.clone() }
 }
 
-/// Every header whose length we choose, on or off: (light id, name, LEDs now, most it can drive)
-pub fn headers(devices: &[Device], counts: &Map<String, Value>) -> Vec<(String, String, usize, usize)> {
-    let mut out: Vec<(String, String, usize, usize)> = vec![];
+/// A plug whose length we choose, on or off
+pub struct Header {
+    pub id: String,
+    pub name: String,
+    pub leds: usize,
+    /// the most it can drive
+    pub max: usize,
+    /// OpenRGB's number of the device
+    pub device: u32,
+    pub zone: usize,
+}
+
+pub fn headers(devices: &[Device], counts: &Map<String, Value>) -> Vec<Header> {
+    let mut out: Vec<Header> = vec![];
     for d in devices.iter().filter(|d| d.kind != TYPE_GPU && d.direct_mode().is_some()) {
-        for z in d.zones.iter().filter(|z| z.max > z.min) {
+        for (zone, z) in d.zones.iter().enumerate().filter(|(_, z)| z.max > z.min) {
             let mut id = header_id(z);
-            while out.iter().any(|h| h.0 == id) {
+            while out.iter().any(|h| h.id == id) {
                 id.push_str("-2");
             }
             let leds = counts.get(&id).and_then(Value::as_u64).map_or_else(|| default_header_leds(&z.name), |n| n as usize);
-            out.push((id, header_name(z), leds.min(z.max), z.max));
+            out.push(Header { id, name: header_name(z), leds: leds.min(z.max), max: z.max, device: d.index, zone });
         }
     }
     out
 }
 
+/// Which keyboard is "pc-keyboard" is remembered by its name (`known`): a second one listed before it doesn't take over
+/// its settings. The name of the one it is now.
+pub fn keep_keyboard(devices: &mut [Device], known: Option<&str>) -> Option<String> {
+    let boards: Vec<usize> = (0..devices.len()).filter(|i| devices[*i].kind != TYPE_GPU && devices[*i].direct_mode().is_some() && devices[*i].zones.iter().any(|z| z.matrix.is_some())).collect();
+    let first = *boards.first()?;
+    if let Some(at) = boards.iter().find(|i| Some(devices[**i].name.as_str()) == known) {
+        devices.swap(first, *at); // they are told apart by their number, not by their place here
+    }
+    Some(devices[first].name.clone())
+}
+
 /// `counts`: light id -> number of LEDs chosen for a header
 pub fn lights(devices: &[Device], counts: &Map<String, Value>) -> Vec<PcLight> {
     let mut out: Vec<PcLight> = vec![];
+    let plugs = headers(devices, counts);
     for d in devices {
         if d.kind == TYPE_GPU || d.direct_mode().is_none() {
             continue; // the graphics card has no lights here; a device without a non-saving mode is never written to
         }
         for (zi, z) in d.zones.iter().enumerate() {
-            let header = z.max > z.min;
+            let plug = plugs.iter().find(|h| h.device == d.index && h.zone == zi);
             let grid = z.matrix.as_ref().map(|m| (m.0, m.1));
-            let mut id = if header { header_id(z) } else if grid.is_some() { "pc-keyboard".into() } else { format!("pc-{}", slug(&d.name)) };
+            let mut id = if let Some(h) = plug { h.id.clone() } else if grid.is_some() { "pc-keyboard".into() } else { format!("pc-{}", slug(&d.name)) };
             while out.iter().any(|l| l.id == id) {
                 id.push_str("-2");
             }
-            let leds = if header {
-                let chosen = counts.get(&id).and_then(Value::as_u64).map(|n| n as usize);
-                chosen.unwrap_or_else(|| default_header_leds(&z.name)).min(z.max)
+            let leds = if let Some(h) = plug {
+                h.leds
             } else if z.count == 1 && d.kind == TYPE_BOARD {
                 0 // the board's 12 V header has nothing on it here
             } else {
@@ -109,8 +131,8 @@ pub fn lights(devices: &[Device], counts: &Map<String, Value>) -> Vec<PcLight> {
             if leds == 0 {
                 continue;
             }
-            let name = if header { header_name(z) } else { d.name.clone() };
-            out.push(PcLight { id, name, device: d.index, zone: zi, grid, leds, header });
+            let name = plug.map_or_else(|| d.name.clone(), |h| h.name.clone());
+            out.push(PcLight { id, name, device: d.index, zone: zi, grid, leds, header: plug.is_some() });
         }
     }
     out
