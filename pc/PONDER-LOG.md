@@ -8,7 +8,7 @@ One line per area: when it was last gone over, how, and what is still open. Newe
 |---|---|---|
 | `orgb.rs`, `player.rs` | read twice, run against a pretend OpenRGB (`tests/openrgb.rs`) | A color picture already on its way in the instant OpenRGB's list shifts can't be held back: about 1 in 100 shifts while something moves (27 in 1,961, all within 0.7 ms; `bench soak <minutes> <ms between turns>` counts them). One check for all devices together didn't lower it. Another program switching the board out of Direct is noticed after up to 2 s. Only the first keyboard gets the typing light. |
 | `lights.rs` | read twice | Two hubs of one name are told apart by their order only. A strip on a fan plug is drawn as a ring; at most 120 lights on a plug. |
-| `house.rs` | read, run against a pretend house (`tests/house_link.rs`) | No test that a plug switched off and on comes back on the desk. Not run against the real server. Two PCs would use the same name. |
+| `house.rs` | read, run against a pretend house (`tests/house_link.rs`) | Not run against the real server. Two PCs would use the same name. |
 | `govee.rs` | read, run against a pretend strip | Pictures (not commands) go to the old address for up to about 12 s if another light gets it. With a second H6609 in the house, whichever answers first is used. |
 | `follow.rs` | read | A screen turned on its side gives colors on the wrong sides; needs such a screen to test. |
 | `effects.rs`, `music.rs` | read | `music::playing` only checked for speed, not with real sound. |

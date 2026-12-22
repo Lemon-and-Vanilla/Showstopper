@@ -142,6 +142,28 @@ fn a_hub_listed_first_or_alone_does_not_get_the_other_ones_plug() {
 }
 
 #[test]
+fn a_plug_switched_off_and_on_is_back_on_the_desk() {
+    let (port, _rgb) = openrgb(vec![board()]);
+    let app = pc("desk", port);
+    let ask = |method: &str, url: &str, body: serde_json::Value| {
+        let r = showstopper_pc::web::handle(&app, method, url, &serde_json::to_vec(&body).unwrap());
+        assert_eq!(r.status, 200, "{method} {url}");
+        serde_json::from_slice::<serde_json::Value>(&r.body).unwrap()
+    };
+    let drawn = || ask("GET", "/api/layout", json!(null))["fixtures"].as_array().unwrap().iter().filter(|f| f["deviceId"] == "pc-jrainbow1").count();
+    let on = || lock(&app.state).lights.iter().any(|l| l.id == "pc-jrainbow1");
+    until("the plug is found", 6, on);
+    assert_eq!(drawn(), 1);
+    ask("POST", "/api/pc/settings", json!({"light": "pc-jrainbow1", "leds": 0}));
+    until("it is off", 6, || !on());
+    assert_eq!(drawn(), 0);
+    ask("POST", "/api/pc/settings", json!({"light": "pc-jrainbow1", "leds": 8}));
+    until("it is on", 6, on);
+    assert_eq!(drawn(), 1);
+    let _ = std::fs::remove_dir_all(lock(&app.store).dir.clone());
+}
+
+#[test]
 fn a_plug_that_is_switched_off_goes_dark_first() {
     let lit = Dev { modes: vec![("Static", 0), ("Direct", 0)], zones: vec![("JRAINBOW1", 0, 240, 8)], ..board() };
     let (port, rgb) = openrgb(vec![strip()]);
