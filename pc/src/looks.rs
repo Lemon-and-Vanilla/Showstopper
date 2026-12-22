@@ -72,9 +72,25 @@ fn look(store: &Store, name: String) -> Value {
     json!({"id": new_id(), "name": name, "idle": idle, "desk_fx": store.data["desk_fx"], "mode": store.data["settings"]["mode"].as_str().unwrap_or("off")})
 }
 
+/// Designs that a look would replace and that are saved nowhere go on the shelf first
+fn keep_designs(store: &mut Store, look: &Value) {
+    let (idle, looks) = (store.data["idle"].clone(), store.data["looks"].clone());
+    for (light, v) in idle.as_object().into_iter().flatten().filter(|(light, v)| v["px"].is_array() && look["idle"][*light]["px"].is_array()) {
+        let known = looks.as_array().into_iter().flatten().any(|l| l["idle"][light]["px"] == v["px"]);
+        let all = list(store, "designs");
+        if known || all.len() >= MOST || all.iter().any(|d| d["px"] == v["px"]) {
+            continue;
+        }
+        let shape = all.iter().find(|d| d["px"].as_array().map(Vec::len) == v["px"].as_array().map(Vec::len)).map_or(json!(""), |d| d["shape"].clone());
+        let name: String = format!("Before {}", look["name"].as_str().unwrap_or("a look")).chars().take(60).collect();
+        all.push(json!({"id": new_id(), "name": name, "shape": shape, "px": v["px"]}));
+    }
+}
+
 /// Put a saved look on the lights; the mode it had
 fn wear(store: &mut Store, id: &str) -> Option<String> {
     let look = store.data["looks"].as_array()?.iter().find(|l| l["id"] == id)?.clone();
+    keep_designs(store, &look);
     for (light, dress) in look["idle"].as_object()? {
         let mut dress = dress.clone();
         for k in WIRING.iter().filter(|k| !store.data["idle"][light][**k].is_null()) {
@@ -127,6 +143,16 @@ mod tests {
         s.data["idle"]["a"]["painted"] = json!(true);
         wear(&mut s, &id);
         assert_eq!((&s.data["idle"]["a"]["px"], &s.data["idle"]["a"]["painted"]), (&json!(["#123456"]), &Value::Null));
+
+        // one that a look with its own design replaces is kept on the shelf, once
+        put(&mut s, &json!({"kind": "looks", "name": "Mine"})).unwrap();
+        let mine = s.data["looks"][1]["id"].as_str().unwrap().to_string();
+        s.data["idle"]["a"]["px"] = json!(["#abcdef"]);
+        wear(&mut s, &mine);
+        wear(&mut s, &mine);
+        assert_eq!(s.data["idle"]["a"]["px"], json!(["#123456"]));
+        assert_eq!(s.data["designs"].as_array().unwrap().iter().map(|d| (&d["name"], &d["px"])).collect::<Vec<_>>(), [(&json!("Before Mine"), &json!(["#abcdef"]))]);
+        put(&mut s, &json!({"kind": "looks", "remove": mine})).unwrap();
 
         assert!(put(&mut s, &json!({"kind": "palettes", "name": "Sea", "colors": ["#0000ff", "#00ffff"]})).is_ok());
         for bad in [json!({"kind": "palettes", "name": "x", "colors": ["blue"]}), json!({"kind": "palettes", "name": " ", "colors": ["#0000ff"]}),
