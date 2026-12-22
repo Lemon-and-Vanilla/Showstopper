@@ -162,6 +162,7 @@ impl Listen {
                     std::thread::spawn(move || {
                         let failed = capture(pid, &o, &l).is_err();
                         if failed {
+                            lock(&l).insert(pid, Sound::default()); // its last loudness doesn't hang on meanwhile
                             std::thread::sleep(Duration::from_secs(5));
                         }
                         lock(&l).remove(&pid);
