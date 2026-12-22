@@ -12,6 +12,8 @@ use sysinfo::System;
 pub const MOVES: [&str; 8] = ["flow", "breathe", "shimmer", "twinkle", "ripple", "wave", "comet", "hue"];
 /// What keys do to a keyboard's light
 pub const TYPING: [&str; 8] = ["ripple", "spark", "splash", "beam", "cross", "trail", "heat", "pulse"];
+/// How a layer of light can mix with the colors under it, as in a photo editor
+pub const BLENDS: [&str; 9] = ["normal", "lighten", "add", "screen", "multiply", "darken", "overlay", "difference", "subtract"];
 const TURN: f32 = 6.0; // seconds a design takes to go round once at speed 1
 
 /// A full, bright color; `k` goes round the color wheel once from 0 to 1
@@ -21,6 +23,24 @@ pub fn hue(k: f32) -> [f32; 3] {
 
 fn mix(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] {
     [0, 1, 2].map(|c| a[c] + (b[c] - a[c]) * k)
+}
+
+/// `over` laid on `under`, color by color from 0 to 255. A way it doesn't know is "normal": `over` covers what's under it.
+pub fn blend(way: &str, under: [f32; 3], over: [f32; 3]) -> [f32; 3] {
+    [0, 1, 2].map(|c| {
+        let (u, o) = (under[c] / 255.0, over[c] / 255.0);
+        255.0 * match way {
+            "lighten" => u.max(o),
+            "add" => (u + o).min(1.0),
+            "screen" => 1.0 - (1.0 - u) * (1.0 - o),
+            "multiply" => u * o,
+            "darken" => u.min(o),
+            "overlay" => if u < 0.5 { 2.0 * u * o } else { 1.0 - 2.0 * (1.0 - u) * (1.0 - o) },
+            "difference" => (u - o).abs(),
+            "subtract" => (u - o).max(0.0),
+            _ => o,
+        }
+    })
 }
 
 /// Where a light's colors come from
@@ -169,8 +189,48 @@ fn life(kind: &str) -> f32 {
     }
 }
 
-/// Lay the light of the keys pressed over `px`, whose bulbs are at `spots` (column, row)
-pub fn typed(kind: &str, spots: &[(f32, f32)], hits: &[Hit], color: Option<[u8; 3]>, tone: &Tone, power: f32, px: &mut [[u8; 3]]) {
+/// What the keys pressed do to a keyboard's light
+pub struct Typing<'a> {
+    kind: &'a str,
+    /// None: the tone's
+    color: Option<[u8; 3]>,
+    tone: Tone,
+    blend: &'a str,
+    /// how much of it is seen, 0 to 1
+    strength: f32,
+}
+
+impl<'a> Typing<'a> {
+    pub fn of(set: &'a Value) -> Option<Typing<'a>> {
+        let tone = Tone::of(set);
+        Some(Typing {
+            kind: set["kind"].as_str()?,
+            color: (tone == Tone::Own).then(|| set["color"].as_str().and_then(rgb).unwrap_or([255; 3])),
+            tone,
+            blend: set["blend"].as_str().unwrap_or("normal"),
+            strength: set["strength"].as_f64().unwrap_or(1.0).clamp(0.0, 1.0) as f32,
+        })
+    }
+
+    /// The colors its light can have
+    fn shades(&self) -> Vec<[f32; 3]> {
+        match (self.kind, self.color) {
+            ("heat", _) => (0..=8).map(|i| hue(0.62 * i as f32 / 8.0)).collect(),
+            (_, Some(c)) => vec![c.map(f32::from)],
+            _ => (0..12).map(|i| self.tone.at(i as f32 / 12.0)).collect(),
+        }
+    }
+
+    /// Whether it would be seen at all over this color
+    fn shows(&self, under: [u8; 3]) -> bool {
+        let u = under.map(f32::from);
+        self.shades().into_iter().any(|o| blend(self.blend, u, o).iter().zip(u).any(|(a, b)| (a - b).abs() * self.strength >= 24.0))
+    }
+}
+
+/// Lay the light of the keys pressed over `px`, whose bulbs are at `spots` (column, row) and shine at `power`
+fn typed(how: &Typing, spots: &[(f32, f32)], hits: &[Hit], power: f32, px: &mut [[u8; 3]]) {
+    let (kind, color, tone) = (how.kind, how.color, &how.tone);
     let long = life(kind);
     for ((x, y), c) in spots.iter().zip(px) {
         let (mut best, mut shade) = (0.0f32, [0.0; 3]);
@@ -201,7 +261,13 @@ pub fn typed(kind: &str, spots: &[(f32, f32)], hits: &[Hit], color: Option<[u8; 
         if kind == "heat" {
             shade = hue(0.62 * (1.0 - best)).map(|v| v * power);
         }
-        *c = mix(c.map(f32::from), shade, if kind == "heat" { (best * 3.0).min(1.0) } else { best }).map(|v| v as u8);
+        let under = c.map(f32::from);
+        if how.blend != "normal" {
+            // mixed as if at full brightness, so a dimmed keyboard shows the same colors
+            let full = |c: [f32; 3]| c.map(|v| (v / power).min(255.0));
+            shade = blend(how.blend, full(under), full(shade)).map(|v| v * power + 0.01); // so 126.9999 is not cut to 126
+        }
+        *c = mix(under, shade, if kind == "heat" { (best * 3.0).min(1.0) } else { best } * how.strength).map(|v| v as u8);
     }
 }
 
@@ -415,21 +481,20 @@ impl Live {
 
     /// Light up the keys being pressed. `names`: the key at each place of the keyboard's grid.
     pub fn typing(&mut self, l: &PcLight, v: &Value, names: impl FnOnce() -> Vec<Option<String>>, px: &mut [[u8; 3]]) {
-        let (Some((_, wide)), Some(kind), k) = (l.grid, v["typing"]["kind"].as_str(), power(v)) else { return };
+        let (Some((_, wide)), Some(how), k) = (l.grid, Typing::of(&v["typing"]), power(v)) else { return };
         if k == 0.0 {
             return;
         }
         let set = &v["typing"];
         self.keys.look(&names(), wide);
         let speed = set["speed"].as_f64().unwrap_or(1.0).clamp(0.2, 4.0) as f32;
-        let long = life(kind);
+        let long = life(how.kind);
         let now = Instant::now();
         let age = |at: Instant| now.duration_since(at).as_secs_f32() * speed;
         self.keys.hits.retain(|h| age(h.1) < long);
         let hits: Vec<Hit> = self.keys.hits.iter().map(|h| Hit { at: h.0, age: age(h.1), n: h.2 }).collect();
         let spots: Vec<_> = (0..px.len()).map(|i| ((i % wide) as f32, (i / wide) as f32)).collect();
-        let color = Some(set["color"].as_str().and_then(rgb).unwrap_or([255; 3])).filter(|_| Tone::of(set) == Tone::Own);
-        typed(kind, &spots, &hits, color, &Tone::of(set), k, px);
+        typed(&how, &spots, &hits, k, px);
     }
 
     /// No typing effect is on: forget the keys
@@ -441,11 +506,62 @@ impl Live {
     /// once. `minutes`: 0 when they never dim.
     pub fn presence(&mut self, minutes: f64) -> f32 {
         let gone = minutes > 0.0 && sys::unused() as f64 >= minutes * 60.0 && !sys::full_screen();
+        self.fade(gone)
+    }
+
+    fn fade(&mut self, gone: bool) -> f32 {
         let dt = self.dt;
         let k = self.present.get_or_insert(1.0);
         *k = (*k + if gone { -dt / 4.0 } else { dt / 0.4 }).clamp(0.0, 1.0);
         *k
     }
+}
+
+/// A keyboard's typing light in every way of mixing it, over what the keyboard shows at rest, as moving pictures:
+/// {way: {"fps", "frames", "shows": the part of its keys the light can be seen on, 0 to 1}}.
+/// `idle`: its settings. `keys`: the key at each place. `desk`: the effect across all lights, with their layout.
+pub fn blends(l: &PcLight, idle: &Value, keys: &[Option<String>], desk: Option<(&Value, &Value)>, design: &[[u8; 3]]) -> Option<Value> {
+    const FPS: usize = 10;
+    const SECS: usize = 3;
+    let ((_, wide), fx) = (l.grid?, &idle["fx"]);
+    let mut set = idle["typing"].clone();
+    Typing::of(&set)?;
+    let mut play = match desk {
+        Some((d, layout)) => effect_show(d, layout, "all").ok(),
+        None => (fx["kind"] == "show").then(|| effect_show(fx, &alone(l), &l.id).ok()).flatten(),
+    };
+    let speed = fx["speed"].as_f64().unwrap_or(1.0) as f32 * if fx["back"] == true { -1.0 } else { 1.0 };
+    let under: Vec<Vec<[u8; 3]>> = (0..SECS * FPS).map(|f| {
+        let t = f as f32 / FPS as f32;
+        play.as_mut().and_then(|p| p.colors(t as f64 + 0.5).ok()?.remove(&l.id)).unwrap_or_else(|| match fx["kind"].as_str() {
+            Some("busy") => vec![load_color(0.3); lights::bulbs(l)],
+            Some(kind) if kind != "show" && desk.is_none() => moved(l, kind, t * speed, design),
+            _ => design.to_vec(),
+        })
+    }).collect();
+    let real: Vec<usize> = (0..design.len()).filter(|i| keys.get(*i).is_some_and(|k| k.is_some())).collect();
+    let spots: Vec<_> = (0..design.len()).map(|i| ((i % wide) as f32, (i / wide) as f32)).collect();
+    let pace = set["speed"].as_f64().unwrap_or(1.0).clamp(0.2, 4.0) as f32;
+    let mut out = Map::new();
+    for way in BLENDS {
+        set["blend"] = json!(way);
+        let how = Typing::of(&set)?;
+        let frames: Vec<String> = under.iter().enumerate().map(|(f, under)| {
+            let t = f as f32 / FPS as f32;
+            // six keys spread over the board, over and over; the ones before the loop starts are still fading in it
+            let hits: Vec<Hit> = (0..54).filter_map(|k| {
+                let age = (t + 24.0 - k as f32 * 0.5) * pace;
+                let at = spots[*real.get([31, 73, 48, 88, 22, 60][k % 6] * real.len() / 104)?];
+                (age >= 0.0).then_some(Hit { at, age, n: k as u32 % 6 })
+            }).collect();
+            let mut px = under.clone();
+            typed(&how, &spots, &hits, 1.0, &mut px);
+            px.iter().map(|c| format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect()
+        }).collect();
+        let seen = real.iter().filter(|i| under.iter().step_by(5).any(|u| how.shows(u[**i]))).count();
+        out.insert(way.into(), json!({"fps": FPS, "frames": frames, "shows": seen as f64 / real.len().max(1) as f64}));
+    }
+    Some(Value::Object(out))
 }
 
 /// Little looping pictures of everything here for the screens, made by the code that drives the lights. The same form as
@@ -477,7 +593,7 @@ pub fn previews() -> &'static Value {
                     (age >= 0.0).then(|| Hit { at: (order[k % 8] as f32, 0.0), age: if kind == "ripple" { age * 0.7 } else { age }, n: k as u32 % 8 })
                 }).collect();
                 let mut px = vec![[8, 14, 30]; N];
-                typed(kind, &spots, &hits, None, &Tone::Rainbow, 1.0, &mut px);
+                typed(&Typing { kind, color: None, tone: Tone::Rainbow, blend: "normal", strength: 1.0 }, &spots, &hits, 1.0, &mut px);
                 px
             }, 4);
             out.insert(format!("typing:{kind}"), film);
@@ -490,6 +606,16 @@ pub fn previews() -> &'static Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lights_fade_when_nobody_is_there_and_come_back_fast() {
+        let mut live = Live { dt: 0.1, ..Default::default() };
+        assert_eq!(live.fade(false), 1.0);
+        assert!((live.fade(true) - 0.975).abs() < 0.001);
+        assert_eq!((0..60).map(|_| live.fade(true)).last(), Some(0.0));
+        assert_eq!((0..5).map(|_| live.fade(false)).last(), Some(1.0));
+        assert_eq!(live.presence(0.0), 1.0); // "Never"
+    }
 
     fn all_shapes() -> [PcLight; 4] {
         let kb = PcLight { id: "pc-keyboard".into(), name: "k".into(), device: 0, zone: 0, grid: Some((6, 22)), leds: 112, header: false };
@@ -523,7 +649,7 @@ mod tests {
         let spots: Vec<_> = (0..132).map(|i| ((i % 22) as f32, (i / 22) as f32)).collect();
         let lit = |kind, age| {
             let mut px = vec![[0; 3]; 132];
-            typed(kind, &spots, &[Hit { at: (10.0, 3.0), age, n: 1 }], Some([255; 3]), &Tone::Own, 1.0, &mut px);
+            typed(&Typing::of(&json!({"kind": kind})).unwrap(), &spots, &[Hit { at: (10.0, 3.0), age, n: 1 }], 1.0, &mut px);
             (0..132).filter(|i| px[*i] != [0; 3]).collect::<Vec<_>>()
         };
         for kind in TYPING {
@@ -534,6 +660,84 @@ mod tests {
         assert!(!lit("ripple", 0.5).contains(&76) && lit("ripple", 0.5).contains(&83));
         assert!(lit("beam", 0.3).iter().all(|i| i / 22 == 3));
         assert!(lit("cross", 0.4).contains(&10));
+    }
+
+    #[test]
+    fn every_way_of_mixing_does_its_sum() {
+        const HALF: f32 = 127.5;
+        // under, over, and what comes out of each way in the order of BLENDS
+        for (u, o, sums) in [
+            (0.0, 0.0, [0.0; 9]),
+            (0.0, 255.0, [255.0, 255.0, 255.0, 255.0, 0.0, 0.0, 0.0, 255.0, 0.0]),
+            (255.0, 0.0, [0.0, 255.0, 255.0, 255.0, 0.0, 0.0, 255.0, 255.0, 255.0]),
+            (255.0, 255.0, [255.0, 255.0, 255.0, 255.0, 255.0, 255.0, 255.0, 0.0, 0.0]),
+            (HALF, 0.0, [0.0, HALF, HALF, HALF, 0.0, 0.0, 0.0, HALF, HALF]),
+            (0.0, HALF, [HALF, HALF, HALF, HALF, 0.0, 0.0, 0.0, HALF, 0.0]),
+            (HALF, HALF, [HALF, HALF, 255.0, 191.25, 63.75, HALF, HALF, 0.0, 0.0]),
+            (HALF, 255.0, [255.0, 255.0, 255.0, 255.0, HALF, HALF, 255.0, HALF, 0.0]),
+            (255.0, HALF, [HALF, 255.0, 255.0, 255.0, HALF, HALF, 255.0, HALF, HALF]),
+            (51.0, 102.0, [102.0, 102.0, 153.0, 132.6, 20.4, 51.0, 40.8, 51.0, 0.0]),
+            (204.0, 102.0, [102.0, 204.0, 255.0, 224.4, 81.6, 102.0, 193.8, 102.0, 102.0]),
+        ] {
+            for (way, sum) in BLENDS.iter().zip(sums) {
+                let got = blend(way, [u, 0.0, u], [o, 0.0, o]); // each color by itself
+                assert!((got[0] - sum).abs() < 0.01 && got[1] == 0.0 && got[2] == got[0], "{way} of {u} and {o}: {got:?}, not {sum}");
+            }
+        }
+        // no two look the same everywhere
+        let colors = [[0.0, 0.0, 0.0], [255.0, 0.0, 128.0], [60.0, 90.0, 200.0], [255.0; 3], [120.0, 40.0, 10.0]];
+        for (i, a) in BLENDS.iter().enumerate() {
+            for b in &BLENDS[i + 1..] {
+                let far = colors.iter().flat_map(|u| colors.map(|o| (blend(a, *u, o), blend(b, *u, o)))).any(|(x, y)| x.iter().zip(y).any(|(p, q)| (p - q).abs() > 40.0));
+                assert!(far, "{a} looks like {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn typing_light_mixes_with_the_design_at_any_brightness_and_strength() {
+        let over = |more: Value, under: [u8; 3], power: f32| {
+            let mut set = json!({"kind": "spark", "color": "#ffffff"});
+            set.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            let mut px = [under];
+            typed(&Typing::of(&set).unwrap(), &[(0.0, 0.0)], &[Hit { at: (0.0, 0.0), age: 0.0, n: 0 }], power, &mut px);
+            px[0]
+        };
+        let pink = [255, 0, 128];
+        // settings from before there was a choice look as they did: the light covers the design
+        assert_eq!((over(json!({}), pink, 1.0), over(json!({}), [128, 0, 64], 0.5)), ([255; 3], [127; 3]));
+        assert_eq!(over(json!({"blend": "nonsense"}), pink, 1.0), [255; 3]);
+        assert_eq!(over(json!({"blend": "difference"}), pink, 1.0), [0, 255, 127]);
+        assert_eq!(over(json!({"blend": "multiply", "color": "#00ffff"}), pink, 1.0), [0, 0, 128]);
+        // at half brightness: the same colors, half as bright
+        let half = over(json!({"blend": "difference"}), [127, 0, 64], 0.5);
+        assert!(half[0] <= 1 && half[1] == 127 && (62..=64).contains(&half[2]), "{half:?}");
+        assert!(over(json!({"blend": "add"}), [127, 0, 64], 0.5).iter().all(|v| (126..=128).contains(v)));
+        // strength: none of it, and half of it
+        for way in BLENDS {
+            assert_eq!(over(json!({"blend": way, "strength": 0.0}), pink, 1.0), pink, "{way}");
+        }
+        assert_eq!(over(json!({"blend": "subtract", "strength": 0.5}), pink, 1.0), [127, 0, 64]);
+    }
+
+    #[test]
+    fn the_page_is_told_where_a_mix_cannot_be_seen() {
+        let l = &all_shapes().into_iter().find(|l| l.grid.is_some()).unwrap();
+        let n = lights::bulbs(l);
+        let keys = vec![Some("A".to_string()); n];
+        let shows = |under: [u8; 3], color: &str| {
+            let idle = json!({"typing": {"kind": "ripple", "color": color}});
+            let b = blends(l, &idle, &keys, None, &vec![under; n]).unwrap();
+            assert!(BLENDS.iter().all(|w| b[w]["frames"].as_array().unwrap().iter().all(|f| f.as_str().unwrap().len() == n * 6)));
+            BLENDS.into_iter().filter(|w| b[w]["shows"] == 1.0).collect::<Vec<_>>()
+        };
+        assert_eq!(shows([0; 3], "#ffffff"), ["normal", "lighten", "add", "screen", "difference"]);
+        assert_eq!(shows([255; 3], "#ffffff"), ["difference", "subtract"]);
+        assert_eq!(shows([255; 3], "#0000ff"), ["normal", "multiply", "darken", "difference", "subtract"]);
+        assert!(blends(l, &json!({}), &keys, None, &vec![[0; 3]; n]).is_none()); // no typing light is on
+        // half the keys dark: multiply is seen on the other half only
+        let split: Vec<_> = (0..n).map(|i| if i < n / 2 { [0; 3] } else { [255; 3] }).collect();
+        assert_eq!(blends(l, &json!({"typing": {"kind": "spark", "color": "#0000ff"}}), &keys, None, &split).unwrap()["multiply"]["shows"], 0.5);
     }
 
     #[test]

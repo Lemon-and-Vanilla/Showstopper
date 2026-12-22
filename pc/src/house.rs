@@ -1,6 +1,6 @@
 //! The link to the home server (docs/PC-LINK.md): the PC always asks, the server never connects in. Also the PC
 //! program's own settings addresses (/api/pc/...).
-use crate::effects::{self, MOVES, TYPING};
+use crate::effects::{self, BLENDS, MOVES, TYPING};
 use crate::{desk, lights, looks};
 use crate::player::{lock, rgb, App, Play, Test, Try};
 use crate::store::{now_ms, Store};
@@ -371,6 +371,27 @@ fn fits_typing(t: &Value, l: &lights::PcLight) -> bool {
     t.is_null() || l.grid.is_some() && t["kind"].as_str().is_some_and(|k| TYPING.contains(&k)) && or_none(&t["color"], looks::is_color(&t["color"]))
         && or_none(&t["palette"], looks::is_palette(&t["palette"])) && or_none(&t["colors"], COLORS.contains(&t["colors"].as_str().unwrap_or("")))
         && or_none(&t["speed"], t["speed"].as_f64().is_some_and(|s| (0.2..=4.0).contains(&s)))
+        && or_none(&t["blend"], BLENDS.contains(&t["blend"].as_str().unwrap_or(""))) && or_none(&t["strength"], t["strength"].as_f64().is_some_and(|s| (0.05..=1.0).contains(&s)))
+}
+
+/// The typing light of a keyboard mixed in every way, over what it shows; nothing when it has none on
+fn blends(app: &App, id: &str) -> Option<Value> {
+    let (l, keys) = {
+        let st = lock(&app.state);
+        let l = st.lights.iter().find(|l| l.id == id)?.clone();
+        let keys = st.devices.iter().find(|d| d.index == l.device).and_then(|d| lights::key_names(d, &l))?;
+        (l, keys)
+    };
+    let (mut v, desk, layout) = {
+        let store = lock(&app.store);
+        (store.data["idle"][id].clone(), store.data["desk_fx"].clone(), store.data["layout"].clone())
+    };
+    if v.is_object() {
+        v["brightness"] = json!(100); // the pictures are easier to see at full brightness
+        v["on"] = json!(true);
+    }
+    let design = crate::player::still_colors(&json!({id: v}), &l);
+    effects::blends(&l, &v, &keys, (desk["on"] == true).then_some((&desk, &layout)), &design)
 }
 
 const COLORS: [&str; 3] = ["own", "rainbow", "palette"];
@@ -534,6 +555,7 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
         ("POST", ["place"]) => place(app, body),
         ("POST", ["across"]) => across(app, body),
         ("GET", ["previews"]) => reply(200, effects::previews().clone()),
+        ("GET", ["blends", id]) => reply(200, blends(app, id).unwrap_or_else(|| json!({}))),
         ("POST", ["desk"]) if body["drawn"].is_boolean() => {
             let all = lock(&app.state).lights.clone();
             let mut store = lock(&app.store);

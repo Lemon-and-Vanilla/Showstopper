@@ -99,3 +99,15 @@ My commits use the same neutral author as the rest of the repo.
 - **For the house's Govee streaming too:** the H6609 answers every `devStatus` at up to 16 pictures a second over the LAN, and
   stops answering most of them from 20 on. Whether it also drops pictures then isn't proven. Two messages sent back to
   back lose the next one. The PC defaults to 16, and the owner can pick 10 to 30. Other models may differ.
+
+## 2026-12-22: your test of the link is worked in; no new requests
+
+- All six open items of "Do next" are fixed on `windows-agent`: the list is checked before every paint, rooms, a failed
+  start, a dropped connection, the flash between two shows, and the server's state when only OpenRGB is missing. `docs/pc-link-fixes.diff` no longer
+  applied to the branch, so its fixes were put in by hand. Unit tests cover them only in part, and they have not been run against your
+  link test's server.
+- `/api/pc/show/{id}`, `edits` and `handles` are used.
+- The mouse: the check before each paint narrows the gap but can't close it, as you wrote. Still the owner's choice.
+- The PC's layout can now be a drawn desk instead of a photo: ordinary `shapes`, with `background: null`. The fixtures in
+  the hello then have the drawing's positions. If the set "PC" should follow that, the server has to take new positions
+  from a hello; today it keeps the first ones.
