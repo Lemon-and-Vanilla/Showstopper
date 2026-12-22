@@ -133,7 +133,7 @@ addCommands([
   { id: "shows-screen", group: "Shows", label: "Arrange the Shows screen (panels, track height)", keywords: "layout customize", run: press("#sh-ui-btn") },
 ]);
 // Home's "last edited show": open the Shows screen on that show
-document.addEventListener("lc-open-show", ev => { toShows(); openShow((ev as CustomEvent<string>).detail); });
+document.addEventListener("lc-open-show", ev => { toShows(); openShow((ev as CustomEvent<string>).detail, true); });
 // a "Jump to" for every song part of the open show
 addCommandSource(() => (S.show ? sectionSpans().map(sp => ({
   id: "shows-part-" + sp.i, group: "Shows", label: `Jump to: ${sp.name}`, keywords: "song part section go",

@@ -4,7 +4,7 @@ import { ShowsUI } from "../showsui";
 import { $, api, devices, esc, scenes, setScenes, toast } from "../app";
 import { S } from "./state";
 import { coveredLights, fixtureName, roomOf, tracks } from "./lanes";
-import { changed, pushUndo, saveNow, serialize } from "./core";
+import { changed, pushUndo, saveNow, serialize, takeRev } from "./core";
 import { renderTimeline } from "./timeline";
 import { renderSide } from "./sidepanel";
 import { renderFrame } from "./preview";
@@ -99,9 +99,11 @@ export function sceneFromShow() {
 }
 
 // ---- light groups
-export function groupsPanel() {
+export async function groupsPanel() {
   const fx = LayoutPreview.fixtures();
   if (!fx.length) return toast("Place lights on the Sets screen first", true);
+  // (all groups are saved together: one added on another device since this page opened must be in the list)
+  try { S.groups = await api("GET", "/api/groups"); } catch (e) { return toast(e.message, true); }
   const draft: Group[] = structuredClone(S.groups);
   const render = (d: HTMLDialogElement) => {
     const body = $(".g-list", d);
@@ -180,8 +182,13 @@ export async function beatsPanel() {
   const sh = S.show;
   panel("Beat markers", `<p class="sub"><span class="spin"></span>Listening to the song…</p>`);
   let found = S.analysis;
-  try { if (!found) found = S.analysis = (await api("POST", `/api/shows/${sh.id}/analyze`)).analysis; }
-  catch (e) { panel("Beat markers", `<p class="sub">${esc(e.message)}</p><div class="dlg-actions"><button class="btn" data-close>Close</button></div>`); return; }
+  try {
+    if (!found) found = (await api("POST", `/api/shows/${sh.id}/analyze`)).analysis;
+    if (S.show !== sh) return;            // (another show was opened meanwhile)
+    S.analysis = found;
+  } catch (e) {
+    if (S.show !== sh) return;
+    panel("Beat markers", `<p class="sub">${esc(e.message)}</p><div class="dlg-actions"><button class="btn" data-close>Close</button></div>`); return; }
   if (!found) return;
   const a: Analysis = found;
   setBpmLabel();
@@ -228,21 +235,24 @@ export function autoPanel() {
     <label class="lt-check" style="margin-top:6px"><input type="checkbox" id="a-markers" checked> Add a marker on every bar</label>
     <div class="dlg-actions"><button class="btn" data-close>Cancel</button><button class="btn primary" data-go>Make the show</button></div>`, d => {
     $("[data-go]", d).onclick = async ev => {
+      d.oncancel = e => e.preventDefault();      // (Esc or Cancel wouldn't stop the server: wait for it)
+      $<HTMLButtonElement>("[data-close]", d).disabled = true;
       const btn = ev.target as HTMLButtonElement;
       btn.disabled = true; btn.innerHTML = `<span class="spin"></span>Working…`;
       try {
         await pause();
         await flushSave(true);
-        const before = serialize();
         const res = await api("POST", `/api/shows/${sh.id}/autoshow`, { style: $<HTMLInputElement>("#a-style", d).value,
           track: $<HTMLInputElement>("#a-track", d).value, replace: $<HTMLInputElement>("#a-replace", d).checked, markers: $<HTMLInputElement>("#a-markers", d).checked });
-        pushUndo(before);
-        sh.clips = res.clips; sh.markers = res.markers || []; sh.rev = res.rev;
+        if (S.show !== sh) return;
+        pushUndo(serialize());
+        sh.clips = res.clips; sh.markers = res.markers || []; takeRev(sh, res);
         S.sel = new Set(); S.selected = null;
         await loadAnalysis();
         changed(true); d.close();
         toast(`Made ${res.clips.length} clips — press Play (Ctrl+Z undoes it)`);
       } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = "Make the show"; }
+      finally { d.oncancel = null; $<HTMLButtonElement>("[data-close]", d).disabled = false; }
     };
   });
 }
@@ -366,6 +376,7 @@ export async function syncPanel() {
     localStorage.setItem(DEVICE_SYNC_KEY, String(dev));
     draw(d);
   };
+  let closed = false;       // (Done was pressed, maybe while a test was still starting)
   const stopDevice = async () => {
     if (!devTest) return;
     clearInterval(devTest.timer); devTest.audio.pause(); devTest = null;
@@ -378,6 +389,7 @@ export async function syncPanel() {
     const audio = new Audio("/media/sync-test-60.wav");   // a minute: a click at the start of each second
     audio.loop = true;
     await audio.play();
+    if (closed) { audio.pause(); return void await api("POST", "/api/audio/sync-test", { action: "stop" }); }
     let rtt = 0.03;
     const keeper = clockKeeper();
     const keep = async () => {   // keep the lights `dev` ms ahead of the click heard here, as while playing a show
@@ -434,17 +446,19 @@ export async function syncPanel() {
         await stopDevice();
         if (!st.testing) await pause();
         st = await api("POST", "/api/audio/sync-test", { action: st.testing ? "stop" : "start" });
-        draw(dd);
+        if (closed && st.testing) await api("POST", "/api/audio/sync-test", { action: "stop" });
+        else draw(dd);
       } catch (e) { toast(e.message, true); }
     };
     $("[data-dtest]", dd).onclick = async () => {
       try {
         if (devTest) await stopDevice(); else await startDevice(dd);
-        draw(dd);
-      } catch (e) { await stopDevice(); draw(dd); toast("Could not start the test: " + (e as Error).message, true); }
+        if (!closed) draw(dd);
+      } catch (e) { await stopDevice(); if (closed) return; draw(dd); toast("Could not start the test: " + (e as Error).message, true); }
     };
   });
   d.addEventListener("close", async () => {
+    closed = true;
     await stopDevice();
     if (st.testing) { st.testing = false; await api("POST", "/api/audio/sync-test", { action: "stop" }).catch(() => {}); }
   }, { once: true });

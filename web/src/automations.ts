@@ -582,7 +582,7 @@ form.addEventListener("submit", async (e: SubmitEvent) => {
   e.preventDefault();      // keep the dialog open until the server accepts it
   const body = {
     name: form.name.value.trim(),
-    enabled: editing ? editing.enabled : true,
+    enabled: editing ? (autos.find(a => a.id === editing!.id) ?? editing).enabled : true,    // (switched elsewhere meanwhile: as it is now)
     trigger: {
       type: form.ttype.value, time: form.time.value, offset: (+form.offset.value || 0) < 0 ? +form.offset.value : (+form.offset.value || 0) * +form.offsetdir.value,   // (a typed -15 means before too)
       days: [...$("#au-days").querySelectorAll<HTMLInputElement>("input:checked")].map(i => +i.value),
@@ -645,6 +645,8 @@ plForm.addEventListener("submit", async (e: SubmitEvent) => {
     loop: plForm.loop.checked, shuffle: plForm.shuffle.checked, gap: +plForm.gap.value || 0,
     intermission: plForm.intermission.value || null, end: plForm.end.value || "stop" };
   if (!body.items.length) { $("#pl-form-err").textContent = "Add at least one show"; return; }
+  if (saving) return;
+  saving = true;
   try {
     const saved = plEditing ? await api("PUT", `/api/playlists/${plEditing.id}`, body) : await api("POST", "/api/playlists", body);
     plDlg.close("ok");
@@ -655,7 +657,7 @@ plForm.addEventListener("submit", async (e: SubmitEvent) => {
     }
     render();
     toast(plEditing ? `Saved “${body.name}”` : `Saved “${body.name}”. Give it a rule to play it on its own.`);
-  } catch (err) { $("#pl-form-err").textContent = err.message; }
+  } catch (err) { $("#pl-form-err").textContent = err.message; } finally { saving = false; }
 });
 
 // ------------------------------------------------------------ visibility and polling

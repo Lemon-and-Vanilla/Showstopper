@@ -6,8 +6,9 @@ import { applyVolume, loopOn, pause } from "./playback";
 import { renderTimeline } from "./timeline";
 import { fmt } from "./format";
 import { loadAnalysis, setBpmLabel } from "./toolbar";
-import { changed, pushUndo, serialize } from "./core";
+import { changed, pushUndo, saveNow, serialize, takeRev } from "./core";
 import { renderSide } from "./sidepanel";
+import type { Show } from "../types";
 // ------------------------------------------------------------ music
 let audioGen = 0;
 export async function loadAudio() {
@@ -36,13 +37,20 @@ export async function loadAudio() {
   }
 }
 
+/** Before the server changes the show's song: this page's own edits are saved first, so they count as known in takeRev. */
+async function settle(show: Show) {
+  await pause();
+  if (S.saveDue && S.show === show) { clearTimeout(S.saveTimer); await saveNow(show); }
+}
+
 /** Hooks this part up to the page (event listeners etc.); called once at startup, in order. */
 export function initMusic() {
   
   $("#sh-audio").onchange = async e => {
     const file = (e.target as HTMLInputElement).files?.[0];
     (e.target as HTMLInputElement).value = "";
-    if (!file || !S.show) return;
+    const show = S.show;
+    if (!file || !show) return;
     if (file.size > 60 * 1024 * 1024) return toast("That file is too big (over 60 MB).", true);
     try {
       toast("Adding music…");
@@ -57,9 +65,10 @@ export function initMusic() {
         r.onload = () => res(String(r.result).split(",")[1]);
         r.readAsDataURL(file);
       });
-      await pause();
-      const updated = await api("POST", `/api/shows/${S.show.id}/audio`, { data: `data:${type};base64,${b64}`, name: file.name, duration: dur });
-      S.show.audio = updated.audio; S.show.audioName = updated.audioName; S.show.duration = updated.duration; S.show.rev = updated.rev;
+      await settle(show);
+      const updated = await api("POST", `/api/shows/${show.id}/audio`, { data: `data:${type};base64,${b64}`, name: file.name, duration: dur });
+      show.audio = updated.audio; show.audioName = updated.audioName; show.duration = updated.duration; takeRev(show, updated);
+      if (S.show !== show) return toast(`Added "${file.name}" to "${show.name}"`);      // (another show was opened meanwhile)
       await loadAudio();
       renderTimeline();
       renderSide();
@@ -75,10 +84,12 @@ export function initMusic() {
 }
 
 export async function removeMusic() {
-  if (!S.show?.audio || !confirm("Remove the music from this show? Your effects stay.")) return;
-  await pause();
-  const cleared = await api("DELETE", `/api/shows/${S.show.id}/audio`);
-  S.show.audio = S.show.audioName = null; if (cleared.rev) S.show.rev = cleared.rev;
+  const show = S.show;
+  if (!show?.audio || !confirm("Remove the music from this show? Your effects stay.")) return;
+  await settle(show);
+  const cleared = await api("DELETE", `/api/shows/${show.id}/audio`);
+  show.audio = show.audioName = null; takeRev(show, cleared);
+  if (S.show !== show) return;
   S.analysis = null; setBpmLabel();
   await loadAudio();
   renderTimeline();

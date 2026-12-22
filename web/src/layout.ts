@@ -24,6 +24,7 @@ export interface ControllerCfg { lights?: number | string; fps?: number | string
 export interface Layout {
   views?: ViewDef[];      // the views besides the front (views.ts)
   shapes: Item[]; fixtures: Item[]; background: string | null; bgOpacity: number; bgOn?: boolean;
+  rev?: number;           // goes up by one on every save; a save says which one it started from
   controllers?: Record<string, ControllerCfg>; [k: string]: unknown;
 }
 /** A shape or light being drawn: drag tools keep start / cursor, click tools collect points.
@@ -171,7 +172,8 @@ export let LayoutPreview: {
   const svg = $<SVGSVGElement>("#lt-svg");
   const phone = () => matchMedia("(max-width: 760px)").matches;
 
-  let layout: Layout = { shapes: [], fixtures: [], background: null, bgOpacity: 60 };
+  const whole = (l: Partial<Layout>): Layout => ({ shapes: [], fixtures: [], background: null, bgOpacity: 60, controllers: {}, ...l });
+  let layout: Layout = whole({});
   let tool = "select", selected: string | null = null, draft: Draft | null = null, drag: Drag | null = null;
   let undoStack: string[] = [], redoStack: string[] = [], pendingUndo: string | null = null;
   let lastClick = { t: 0, x: 0, y: 0 };
@@ -415,7 +417,7 @@ export let LayoutPreview: {
   const shown = (view = currentView(layout)) => ({ ...layout, background: viewsOf(layout).find(v => v.id === view)?.background || null,
     shapes: layout.shapes.filter(s => inView(s as { view?: string }, view)), fixtures: layout.fixtures.filter(f => inView(f as { view?: string }, view)) });
   /** The view's own record (the front's photo is the layout's). */
-  const viewRecord = () => (layout.views || []).find(v => v.id === currentView(layout)) || layout;
+  const viewRecord = (id: string) => (layout.views || []).find(v => v.id === id) || (id === FRONT ? layout : null);
   function renderViews() {
     viewThumbs($("#lt-views"), layout as any, f => bulbPositions(f as Item), addView);
     const cur = (layout.views || []).find(v => v.id === currentView(layout)), here = shown();
@@ -436,7 +438,7 @@ export let LayoutPreview: {
     const name = prompt("Name this set", (layout.views || []).length ? "Side yard" : "Back porch")?.trim();
     if (!name) return;
     const id = "v" + uid().replace(/\W/g, "").slice(0, 8);
-    (layout.views ||= []).push({ id, name: name.slice(0, 30), background: null });
+    (layout.views ||= []).push({ id, name: [...name].slice(0, 30).join(""), background: null });
     await save();               // (the server takes a photo only for a view it knows)
     pickView(id);
   }
@@ -758,20 +760,74 @@ export let LayoutPreview: {
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let loaded = false;   // the saved house arrived: until then a save would write an empty house over it
+  // Saves, and the photo's own requests, go one at a time, so each knows the revision the one before produced.
+  let dirty = false, busy = 0, failedBefore = false, sending: Promise<void> = Promise.resolve();
+  function queue<T>(job: () => Promise<T>): Promise<T> {
+    busy++;
+    const p = sending.then(job).finally(() => { busy--; });
+    sending = p.then(() => {}, () => {});
+    return p;
+  }
   function scheduleSave() {
+    dirty = true;
     $("#lt-saved").textContent = "Saving…";
     clearTimeout(saveTimer);
     saveTimer = setTimeout(save, 600);
   }
-  async function save() {
+  /** Saves the house now, if anything changed (a page only looking must not put its older copy back). */
+  function save(): Promise<void> {
     clearTimeout(saveTimer);
+    return queue(() => put());
+  }
+  async function put(mine = false): Promise<void> {
     if (!loaded) {
       $("#lt-saved").textContent = "Not saved";
       return toast("Your house didn't load, so nothing is saved (that would replace it). Reload the page.", true);
     }
-    try { await api("PUT", "/api/layout", layout); $("#lt-saved").textContent = "All changes saved"; }
-    catch (e) { $("#lt-saved").textContent = "Not saved"; toast("Could not save layout: " + e.message, true); }
+    if (!dirty) return;
+    dirty = false;
+    try {
+      const r = await api("PUT", "/api/layout", { ...layout, base: mine ? undefined : layout.rev });
+      if (r.rev != null) layout.rev = r.rev;
+      failedBefore = false;
+      if (!dirty) $("#lt-saved").textContent = "All changes saved";
+    } catch (e) {
+      dirty = true;
+      $("#lt-saved").textContent = "Not saved";
+      if (e.status === 409) {
+        if (!confirm("The house was changed somewhere else after you opened it here (another window or device).\n\n" +
+          "OK: load that newer version. What you changed here since then is dropped.\n" +
+          "Cancel: keep what is on this screen and save it over the newer version.")) return put(true);
+        try { use(await api("GET", "/api/layout")); dirty = false; $("#lt-saved").textContent = "All changes saved"; toast("Loaded the newer version of the house"); }
+        catch (e2) { toast("Could not load the newer version: " + e2.message, true); }
+        return;
+      }
+      // unreachable or restarting: try again shortly (refused: the next change tries again)
+      const retry = !e.status || e.status >= 500;
+      if (retry) { clearTimeout(saveTimer); saveTimer = setTimeout(save, 5000); }
+      if (!failedBefore || !retry) toast("Could not save layout: " + e.message + (retry ? " (trying again)" : ""), true);
+      failedBefore = true;
+    }
   }
+  /** The house as the server has it, in place of the one on this screen. */
+  function use(l: Layout) {
+    layout = whole(l);
+    undoStack = []; redoStack = [];      // (they hold the older house)
+    if (selected && !findItem(selected)) selected = null;
+    multi = multi.filter(id => !!findItem(id));
+    document.dispatchEvent(new Event("lc-house-changed"));
+    render(); refresh();
+  }
+  // back on this page after working on another device: show that work before anything is edited on top of an older copy
+  const untouched = () => loaded && !document.hidden && !dirty && !busy && !drag && !draft && !document.activeElement?.matches("input, select, textarea");
+  async function freshen() {
+    if (!untouched()) return;
+    const had = layout.rev, l = await api("GET", "/api/layout").catch(() => null);
+    if (l && l.rev !== had && layout.rev === had && untouched()) use(l);
+  }
+  window.addEventListener("focus", freshen);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) freshen(); else if (dirty && loaded) save(); });
+  window.addEventListener("beforeunload", e => { if (loaded && (dirty || busy)) { save(); e.preventDefault(); } });
 
   /** Redraws the panels around the photo: the left column, the strip, the top bar, and (props) the right-hand panel. */
   function refresh(props = true) {
@@ -1373,6 +1429,7 @@ export let LayoutPreview: {
     const file = (e.target as HTMLInputElement).files?.[0];
     (e.target as HTMLInputElement).value = "";
     if (!file) return;
+    const view = currentView(layout);        // (another set may be picked before it is uploaded)
     try {
       const img = await new Promise<HTMLImageElement>((res, rej) => {
         const i = new Image();
@@ -1383,14 +1440,21 @@ export let LayoutPreview: {
       const c = document.createElement("canvas");
       c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
       c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-      const r = await api("POST", "/api/layout/background", { data: c.toDataURL("image/jpeg", 0.85), view: currentView(layout) });
-      viewRecord().background = r.background;
+      await save();
+      await queue(async () => photoSaved(view, await api("POST", "/api/layout/background", { data: c.toDataURL("image/jpeg", 0.85), view })));
       renderViews();
       render();
       refresh();
       toast("Photo added. Trace your lights over it.");
     } catch (err) { toast(err.message, true); }
   };
+  /** The server stored a set's photo (or took it off): the page's copy follows. If someone else saved the house since it
+      was opened here, the page keeps its old revision, so its next save asks instead of replacing theirs. */
+  function photoSaved(view: string, r: { background?: string; rev?: number }) {
+    const rec = viewRecord(view);
+    if (rec) rec.background = r.background || null;
+    if (r.rev === (layout.rev ?? 0) + 1) layout.rev = r.rev;
+  }
   /** The photo on or off, on every screen (saved with the house). */
   function setPhoto(on: boolean) {
     layout.bgOn = on; syncPhotoButton(); render(); scheduleSave();
@@ -1407,9 +1471,11 @@ export let LayoutPreview: {
   async function removePhoto() {
     if (!shown().background || !confirm("Remove the house photo? Your traced lights stay where they are.")) return;
     const view = currentView(layout);
-    try { await api("DELETE", "/api/layout/background" + (view === FRONT ? "" : "/" + view)); }
+    try {
+      await save();
+      await queue(async () => photoSaved(view, await api("DELETE", "/api/layout/background" + (view === FRONT ? "" : "/" + view))));
+    }
     catch (err) { toast(`Couldn't remove the photo: ${(err as Error).message}`, true); return; }
-    viewRecord().background = null;
     renderViews();
     render();
     refresh();
@@ -1937,7 +2003,7 @@ export let LayoutPreview: {
   };
 
   api("GET", "/api/layout").then(l => {
-    layout = { shapes: [], fixtures: [], background: null, bgOpacity: 60, controllers: {}, ...l };
+    layout = whole(l);
     loaded = true;
     if (migrateSections()) scheduleSave();
     fillDevicePicker();

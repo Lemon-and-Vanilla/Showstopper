@@ -1,0 +1,117 @@
+--- a/pc/src/house.rs
++++ b/pc/src/house.rs
+@@ -59,9 +59,12 @@
+     let id = safe_id(&answer["show_id"])?;
+     let show = get(base, &format!("/api/shows/{id}"))?;
+     let analysis = analysis_of(base, id);
++    // a show can be limited to rooms: the same list of rooms as the server's App::rooms
++    let rooms = get(base, "/api/devices")?["devices"].as_array()?.iter()
++        .filter_map(|d| Some((d["id"].as_str()?.to_string(), json!(d["room"].as_str().filter(|r| !r.is_empty()).unwrap_or("Other"))))).collect();
+     let layout = get(base, "/api/layout")?;
+     let groups = get(base, "/api/groups")?.as_array().cloned().unwrap_or_default();
+-    let mut play = Play::new(show, &layout, &groups, analysis.as_ref()).ok()?;
++    let mut play = Play::new(show, &layout, &groups, analysis.as_ref(), Some(&rooms)).ok()?;
+     set_clock(&mut play, answer, gap);
+     Some(play)
+ }
+@@ -108,7 +111,10 @@
+         if server(&lock(&app.store)).as_deref() != Some(base) || light_ids(app) != ids {
+             return Some(());
+         }
+-        let answer = post(base, "/api/pc/next", &json!({"name": NAME, "state": state}), 30).ok()?;
++        let Ok(answer) = post(base, "/api/pc/next", &json!({"name": NAME, "state": state}), 30) else {
++            std::thread::sleep(Duration::from_millis(300));
++            return Some(()); // say hello again at once; the show plays on by its own clock unless that fails too
++        };
+         if answer["do"] == "play" {
+             let which = (answer["show_id"].as_str().unwrap_or("").to_string(), answer["rev"].as_u64().unwrap_or(0));
+             let mut st = lock(&app.state);
+@@ -118,7 +124,14 @@
+                     drop(st);
+                     let play = joined(base, &answer, gap);
+                     st = lock(&app.state);
++                    let ok = play.is_some();
+                     st.house = play;
++                    if !ok {
++                        drop(st);
++                        std::thread::sleep(Duration::from_secs(1));
++                        state = Value::Null; // ask again, instead of waiting for a change
++                        continue;
++                    }
+                     shown = Some(which);
+                 }
+             }
+@@ -388,7 +401,7 @@
+     fn server_times_become_show_positions() {
+         let layout = json!({"fixtures": [{"id": "f", "deviceId": "pc-x", "count": 2, "points": [[0, 0], [1, 0]]}]});
+         let show = json!({"id": "s", "duration": 100, "clips": [{"id": "c", "track": "all", "start": 0, "dur": 100, "effect": "solid"}]});
+-        let mut play = Play::new(show, &layout, &[], None).unwrap();
++        let mut play = Play::new(show, &layout, &[], None, None).unwrap();
+         let gap = 5000.0; // the server's clock is 5 s ahead of ours
+         set_clock(&mut play, &json!({"start_ms": now_ms() + 5000 - 30_000, "loop": true, "part": null}), gap);
+         assert!((play.from - 30.0).abs() < 0.1 && play.looping && play.part.is_none());
+--- a/pc/src/player.rs
++++ b/pc/src/player.rs
+@@ -28,8 +28,8 @@
+ }
+ 
+ impl Play {
+-    pub fn new(show: Value, layout: &Value, groups: &[Value], analysis: Option<&Value>) -> Result<Play, String> {
+-        let ids = show_lights(&show, layout, groups, None).map_err(|e| e.0)?;
++    pub fn new(show: Value, layout: &Value, groups: &[Value], analysis: Option<&Value>, rooms: Option<&HashMap<String, Value>>) -> Result<Play, String> {
++        let ids = show_lights(&show, layout, groups, rooms).map_err(|e| e.0)?;
+         let geom = Geometry::new(layout, groups, None, Some(&ids)).map_err(|e| e.0)?;
+         let targets = geom
+             .fixtures
+@@ -151,9 +151,10 @@
+         let State { local, house, live_source, lights, .. } = &mut *st;
+         let mut out: Colors = lights.iter().map(|l| (l.id.clone(), vec![idle_color(&idle, &l.id); lights::bulbs(l)])).collect();
+         let now = Instant::now();
+-        for slot in [local, house] {
++        for (slot, theirs) in [(local, false), (house, true)] {
+             let Some(play) = slot else { continue };
+-            match play.position(now) {
++            // a house show past its end holds its last picture: the server says "stop" or what comes next in a moment
++            match play.position(now).or(theirs.then(|| play.duration() - 0.001)) {
+                 None => *slot = None,
+                 Some(t) if play.output => match play.colors(t) {
+                     Ok(c) => c.into_iter().filter(|(id, _)| out.contains_key(id)).collect::<Vec<_>>().into_iter().for_each(|(id, px)| {
+@@ -260,6 +261,9 @@
+                 }
+                 // a still picture is sent again every second: keyboards fall back to their own look otherwise
+                 if sent.get(&d.index).is_none_or(|(last, at)| *last != out || at.elapsed() > Duration::from_secs(1)) {
++                    if client.list_changed()? {
++                        break; // the numbers may belong to other devices now: look again before painting
++                    }
+                     client.paint(d, &out)?;
+                     sent.insert(d.index, (out, Instant::now()));
+                 }
+@@ -291,7 +295,7 @@
+     fn play(dur: f64) -> Play {
+         let layout = json!({"fixtures": [{"id": "pc-x", "deviceId": "pc-x", "type": "string", "count": 4, "points": [[0, 0], [100, 0]]}]});
+         let show = json!({"id": "s", "duration": dur, "clips": [{"id": "c", "track": "all", "start": 0, "dur": dur, "effect": "solid", "params": {"color": "#00ff00"}}]});
+-        Play::new(show, &layout, &[], None).unwrap()
++        Play::new(show, &layout, &[], None, None).unwrap()
+     }
+ 
+     #[test]
+--- a/pc/src/web.rs
++++ b/pc/src/web.rs
+@@ -184,7 +184,7 @@
+         let (l, g) = layout_of(&store);
+         (l, g, store.data["analysis"].get(show["id"].as_str().unwrap_or("")).cloned())
+     };
+-    match Play::new(show, &layout, &groups, analysis.as_ref()) {
++    match Play::new(show, &layout, &groups, analysis.as_ref(), None) {
+         Ok(mut p) => {
+             p.from = body["t"].as_f64().unwrap_or(0.0);
+             p.looping = body["loop"] == true;
+@@ -218,7 +218,7 @@
+         let (l, g) = layout_of(&store);
+         (l, g, store.data["analysis"].get(body["show"]["id"].as_str().unwrap_or("")).cloned())
+     };
+-    let mut p = match Play::new(body["show"].clone(), &layout, &groups, analysis.as_ref()) {
++    let mut p = match Play::new(body["show"].clone(), &layout, &groups, analysis.as_ref(), None) {
+         Ok(p) => p,
+         Err(e) => return fail(400, &e),
+     };

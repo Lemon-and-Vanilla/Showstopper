@@ -99,18 +99,18 @@ the owner's OK. **Server** means this agent, **PC** means the Windows agent, and
 | 10 | **Fresh look and Simple mode.** For phone, iPad and PC; phones and tablets start in Simple. | Server (shared screens) | The owner likes it on all three. |
 | 11 | **Switch-over.** The beta takes :8080 (so Home Assistant needs no change) and runs the schedule, and the old version retires. | Server; with the owner's OK | A full night of the schedule runs on the new version, with the old one kept ready to switch back to. |
 
-**Where it stands (2026-12-21, evening):**
+**Where it stands (2026-12-22, night):**
 
 | Stage | State |
 |---|---|
 | 0–4 | Done. The owner accepted stage 4 without an outdoor check of the Tuya lights and the cloud-only Govee lights. |
-| 5 | Done on the beta, tested side by side with today's version. |
+| 5 | Done on the beta, tested side by side with today's version. A whole night of the schedule was rehearsed on both, on pretend lights, with the same result. |
 | 6 | First version built by the Windows agent (branch `windows-agent`). The owner hasn't signed it off yet. |
 | 7 | Keyboard and CPU fan light up. The mouse stays dark (owner's decision). The Nollie, GMMK 3, Model O Eternal and monitor backlight are still to come. |
-| 8 | The server's side is done and the PC connects. Left: the PC sends its drawn lights, then the check at home. |
+| 8 | The server's side is done and the PC connects. A test of the link found 7 bugs in the PC program, one fixed since; the list is in the Windows agent's brief. Left: those, then the check at home. |
 | 9 | First version built with stage 6. Not checked by the owner yet. |
-| 10 | The Simple page is on the beta. Waiting for the owner to try it on a phone and an iPad. |
-| 11 | Not started. Today's version (:8080) still runs the house. |
+| 10 | The Simple page is on the beta, and the Lights tab in the same look as a sample. Waiting for the owner to try both. |
+| 11 | Not started. Today's version (:8080) still runs the house. The new one can't light the whole house for real yet: that is the biggest piece left. Steps for the switch are ready. |
 
 **Rough calendar**. Stages run in parallel where they can:
 - **Week 1 (Dec 21–27):** stages 0, 1, 2.

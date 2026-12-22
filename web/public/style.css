@@ -153,6 +153,8 @@ dialog.cmd { padding: 0; width: min(560px, 92vw); margin-top: 14vh; overflow: hi
   padding: 6px 12px; max-width: min(340px, calc(100vw - 24px)); }
 /* (the sidebar's own buttons stay above it: it sat on top of Settings) */
 @media (min-width: 761px) { body:has(.rebuild-bar:not(.hidden)) .side { padding-bottom: 56px; } }
+/* (and it stays above a phone's tab bar, where it covered Home and Lights, but under a panel that opens from below) */
+@media (max-width: 760px) { .rebuild-bar { bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 34; } }
 .rebuild-bar summary { cursor: pointer; font-weight: 600; color: var(--warning); }
 .rebuild-bar p { margin: 8px 0; }
 .rebuild-sets { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; margin-bottom: 6px; }
