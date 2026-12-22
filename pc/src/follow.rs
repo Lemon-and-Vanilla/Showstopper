@@ -98,7 +98,8 @@ impl Follow {
         let (p, o) = (picture.clone(), on.clone());
         std::thread::spawn(move || {
             while o.load(Ordering::Relaxed) {
-                if capture(&p, &o).is_err() {
+                if let Err(e) = capture(&p, &o) {
+                    crate::log::note("screen", &format!("It can't be read just now: {e}"));
                     std::thread::sleep(Duration::from_secs(1)); // screen locked, resolution changed...
                 }
             }

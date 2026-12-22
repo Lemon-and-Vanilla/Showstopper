@@ -2,6 +2,7 @@
 //! lights of its own, so the rule that matters: nothing but a scan is ever sent to a light whose model isn't in
 //! `MODELS`. Colors are streamed, not set, so nothing is asked to be remembered by the strip.
 use crate::lights::{PcLight, OFF_BOARD};
+use crate::log;
 use crate::player::{lock, App};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
@@ -260,7 +261,10 @@ pub fn run(app: Arc<App>) {
     std::thread::spawn(move || {
         while !QUIT.load(Ordering::Relaxed) {
             if let Some((strip, zones)) = find() {
-                let _ = drive(&app, &strip, zones);
+                log::note("backlight", "Connected.");
+                if drive(&app, &strip, zones).is_err() {
+                    log::note("backlight", "It stopped answering.");
+                }
                 lock(&app.state).backlight = false;
                 DONE.store(true, Ordering::Relaxed);
             }

@@ -338,6 +338,7 @@ impl App {
     fn drive(&self, port: u16) -> std::io::Result<()> {
         let mut client = Client::connect(port)?;
         self.scan(&mut client)?;
+        crate::log::note("OpenRGB", "Connected.");
         let mut sent: HashMap<u32, (Vec<[u8; 3]>, Instant)> = HashMap::new();
         let mut scanned = Instant::now();
         loop {
@@ -385,7 +386,13 @@ impl App {
     /// `port`: OpenRGB's
     pub fn run(self: Arc<Self>, port: u16) {
         std::thread::spawn(move || loop {
-            let _ = self.drive(port);
+            if let Err(e) = self.drive(port) {
+                let why = match e.kind() {
+                    std::io::ErrorKind::InvalidData => format!("It gave an answer Showstopper can't use: {e}."),
+                    _ => "It isn't running, or its server is off.".into(),
+                };
+                crate::log::note("OpenRGB", &why);
+            }
             let mut st = lock(&self.state);
             (st.connected, st.mouse_color) = (false, None);
             drop(st);

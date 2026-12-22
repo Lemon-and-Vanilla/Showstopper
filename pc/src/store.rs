@@ -1,4 +1,5 @@
 //! Everything the PC program remembers, in one JSON file in the user's AppData (never in the repo).
+use crate::log;
 use serde_json::{json, Value};
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -34,13 +35,15 @@ impl Store {
             Ok(Value::Object(saved)) => Some(saved),
             _ => None,
         };
+        let before = || std::fs::read(dir.join("data.json.bak")).ok().and_then(parse);
         let saved = match std::fs::read(&file) {
             Ok(bytes) => parse(bytes).map(Some).unwrap_or_else(|| {
                 // unreadable: keep it aside rather than writing over it, and go back to the copy before
+                log::note("settings", "The settings file couldn't be read. It was kept aside, and the copy before it is used.");
                 let _ = std::fs::rename(&file, dir.join(format!("data-unreadable-{}.json", now_ms())));
-                std::fs::read(dir.join("data.json.bak")).ok().and_then(parse)
+                before()
             }),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => before(), // lost, or the first start ever
             Err(e) => return Err(e),
         };
         // something of the wrong kind (a file edited by hand) would stop the program later
@@ -49,7 +52,25 @@ impl Store {
         Ok(Store { dir, data })
     }
 
+    /// A copy of the settings as they are, once a day; the last seven days with one are kept
+    pub fn keep_todays(&self) {
+        let days = self.dir.join("days");
+        let today = days.join(format!("{}.json", log::today()));
+        if today.exists() || std::fs::create_dir_all(&days).is_err() || std::fs::copy(self.dir.join("data.json"), today).is_err() {
+            return;
+        }
+        let mut all: Vec<_> = std::fs::read_dir(days).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+        all.sort();
+        all.iter().rev().skip(7).for_each(|old| { let _ = std::fs::remove_file(old); });
+    }
+
     pub fn save(&self) -> io::Result<()> {
+        let done = self.write();
+        log::note("saving", &done.as_ref().map_or_else(|e| format!("The settings couldn't be saved: {e}"), |_| "The settings are being saved.".into()));
+        done
+    }
+
+    fn write(&self) -> io::Result<()> {
         let tmp = self.dir.join("data.json.tmp");
         let mut out = std::fs::File::create(&tmp)?;
         out.write_all(&serde_json::to_vec(&self.data)?)?;
@@ -66,6 +87,29 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lost_file_comes_back_from_its_copy_and_days_are_kept() {
+        let dir = std::env::temp_dir().join(format!("showstopper-store-{}", new_id()));
+        let mut s = Store::open(dir.clone()).unwrap();
+        assert_eq!(s.data, empty()); // the first start ever
+        s.keep_todays(); // nothing to keep yet
+        s.data["settings"]["away"] = json!(5);
+        s.save().unwrap();
+        s.save().unwrap();
+        for day in 10..20 {
+            std::fs::create_dir_all(dir.join("days")).unwrap();
+            std::fs::write(dir.join(format!("days/2020-01-{day}.json")), "{}").unwrap();
+        }
+        s.keep_todays();
+        let mut days: Vec<_> = std::fs::read_dir(dir.join("days")).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+        days.sort();
+        assert_eq!((days.len(), days[0].as_str()), (7, "2020-01-14.json"));
+        assert!(days[6].starts_with(&log::today()));
+        std::fs::remove_file(dir.join("data.json")).unwrap();
+        assert_eq!(Store::open(dir.clone()).unwrap().data["settings"]["away"], 5);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn saves_and_keeps_an_unreadable_file_aside() {

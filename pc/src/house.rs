@@ -16,7 +16,11 @@ const NO_SERVER: &str = "No connection to the server.";
 /// The server's address as typed in settings, or None when none is set
 pub fn server(store: &Store) -> Option<String> {
     let s = store.data["settings"]["server"].as_str()?.trim().trim_end_matches('/');
-    (s.starts_with("http://") || s.starts_with("https://")).then(|| s.to_string())
+    match s.split_once("://") {
+        None if !s.is_empty() => Some(format!("http://{s}")), // typed without it
+        Some(("http" | "https", _)) => Some(s.to_string()),
+        _ => None,
+    }
 }
 
 fn agent(seconds: u64) -> ureq::Agent {
@@ -105,6 +109,7 @@ fn follow(app: &App, base: &str) -> Option<()> {
     .ok()?;
     let gap = hello["server_ms"].as_f64()? - (sent + now_ms() as f64) / 2.0;
     lock(&app.state).server_online = true;
+    crate::log::note("house", "Connected.");
     let since = Instant::now();
     let mut state = Value::Null;
     let mut shown: Option<(String, u64, u64)> = None;
@@ -158,6 +163,9 @@ pub fn run(app: Arc<App>) {
             st.server_online = there;
             st.house = None;
             drop(st);
+            if !there {
+                crate::log::note("house", "No connection to the server.");
+            }
             std::thread::sleep(Duration::from_secs(3));
         }
     });
@@ -614,6 +622,17 @@ mod tests {
         let kept = lights::handles(&fan(10), &f);
         assert!(lights::put(&fan(11), &mut f, &kept));
         assert_eq!(lights::handles(&fan(11), &f), at);
+    }
+
+    #[test]
+    fn a_server_address_works_as_people_type_it() {
+        let dir = std::env::temp_dir().join(format!("showstopper-address-{}", crate::store::new_id()));
+        let mut store = Store::open(dir.clone()).unwrap();
+        for (typed, used) in [(" homeserver:8081/ ", Some("http://homeserver:8081")), ("http://a:1", Some("http://a:1")), ("https://a", Some("https://a")), ("", None), ("file://a", None)] {
+            store.data["settings"]["server"] = json!(typed);
+            assert_eq!(server(&store).as_deref(), used, "{typed}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

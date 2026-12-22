@@ -3,7 +3,7 @@
 
 use showstopper_pc::player::{lock, App};
 use showstopper_pc::store::Store;
-use showstopper_pc::{desk, govee, house, looks, orgb, web};
+use showstopper_pc::{desk, govee, house, log, looks, orgb, web};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -42,13 +42,23 @@ fn menu(h: &AppHandle, app: &App) -> tauri::Result<Menu<tauri::Wry>> {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let Some(appdata) = std::env::var_os("APPDATA") else { return };
-    let Ok(store) = Store::open(std::path::PathBuf::from(appdata).join("Showstopper")) else { return };
+    let dir = std::path::PathBuf::from(appdata).join("Showstopper");
+    let _ = std::fs::create_dir_all(&dir);
+    log::begin(&dir);
+    let store = match Store::open(dir) {
+        Ok(s) => s,
+        Err(e) => return log::note("settings", &format!("Showstopper can't start: its settings can't be opened: {e}")),
+    };
     let app = Arc::new(App { store: Mutex::new(store), state: Default::default(), show_window: Default::default(), menu: Default::default() });
-    if web::serve(app.clone(), web::PORT).is_err() {
+    if let Err(e) = web::serve(app.clone(), web::PORT) {
         // already running: have that one show its window
-        let _ = ureq::post(&format!("http://127.0.0.1:{}/api/pc/show", web::PORT)).call();
+        if ureq::post(&format!("http://127.0.0.1:{}/api/pc/show", web::PORT)).call().is_err() {
+            log::note("start", &format!("Showstopper can't start: another program uses its place (port {}): {e}", web::PORT));
+        }
         return;
     }
+    log::note("start", concat!("Showstopper ", env!("CARGO_PKG_VERSION"), " started."));
+    lock(&app.store).keep_todays();
     desk::begin(&mut lock(&app.store)); // only by the one that runs, before any light is found
     app.clone().run(orgb::PORT);
     govee::run(app.clone());
