@@ -1,6 +1,6 @@
 //! Which of OpenRGB's devices are PC lights, how each is drawn in the layout, and how a drawn light's bulbs land on
 //! the device's LEDs. Every device is one light with its bulbs placed somewhere (docs/PLAN.md section 3).
-use crate::orgb::{Device, TYPE_GPU};
+use crate::orgb::{Device, Zone, TYPE_GPU};
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
 
@@ -8,7 +8,8 @@ use std::f64::consts::PI;
 pub struct PcLight {
     pub id: String,
     pub name: String,
-    pub device: String,
+    /// OpenRGB's index of the device (two can share a name)
+    pub device: u32,
     pub zone: usize,
     /// rows and columns for a keyboard's keys
     pub grid: Option<(usize, usize)>,
@@ -34,6 +35,30 @@ fn default_header_leds(zone: &str) -> usize {
     if zone == "JRAINBOW1" { 16 } else { 0 } // the CPU fan; its real count is set on the PC settings page
 }
 
+fn header_id(z: &Zone) -> String {
+    format!("pc-{}", slug(&z.name))
+}
+
+fn header_name(z: &Zone) -> String {
+    if z.name == "JRAINBOW1" { "CPU fan".into() } else { z.name.clone() }
+}
+
+/// Every header whose length we choose, on or off: (light id, name, LEDs now, most it can drive)
+pub fn headers(devices: &[Device], counts: &Map<String, Value>) -> Vec<(String, String, usize, usize)> {
+    let mut out: Vec<(String, String, usize, usize)> = vec![];
+    for d in devices.iter().filter(|d| d.kind != TYPE_GPU && d.direct_mode().is_some()) {
+        for z in d.zones.iter().filter(|z| z.max > z.min) {
+            let mut id = header_id(z);
+            while out.iter().any(|h| h.0 == id) {
+                id.push_str("-2");
+            }
+            let leds = counts.get(&id).and_then(Value::as_u64).map_or_else(|| default_header_leds(&z.name), |n| n as usize);
+            out.push((id, header_name(z), leds.min(z.max), z.max));
+        }
+    }
+    out
+}
+
 /// `counts`: light id -> number of LEDs chosen for a header
 pub fn lights(devices: &[Device], counts: &Map<String, Value>) -> Vec<PcLight> {
     let mut out: Vec<PcLight> = vec![];
@@ -44,7 +69,7 @@ pub fn lights(devices: &[Device], counts: &Map<String, Value>) -> Vec<PcLight> {
         for (zi, z) in d.zones.iter().enumerate() {
             let header = z.max > z.min;
             let grid = z.matrix.as_ref().map(|m| (m.0, m.1));
-            let mut id = if header { format!("pc-{}", slug(&z.name)) } else if grid.is_some() { "pc-keyboard".into() } else { format!("pc-{}", slug(&d.name)) };
+            let mut id = if header { header_id(z) } else if grid.is_some() { "pc-keyboard".into() } else { format!("pc-{}", slug(&d.name)) };
             while out.iter().any(|l| l.id == id) {
                 id.push_str("-2");
             }
@@ -59,8 +84,8 @@ pub fn lights(devices: &[Device], counts: &Map<String, Value>) -> Vec<PcLight> {
             if leds == 0 {
                 continue;
             }
-            let name = if z.name == "JRAINBOW1" { "CPU fan".into() } else if header { z.name.clone() } else { d.name.clone() };
-            out.push(PcLight { id, name, device: d.name.clone(), zone: zi, grid, leds, header });
+            let name = if header { header_name(z) } else { d.name.clone() };
+            out.push(PcLight { id, name, device: d.index, zone: zi, grid, leds, header });
         }
     }
     out
@@ -106,7 +131,7 @@ pub fn fixture(l: &PcLight, slot: usize) -> Value {
 
 /// Put a light's bulb colours onto its zone's LEDs inside the whole device's colours
 pub fn place(d: &Device, l: &PcLight, colors: &[[u8; 3]], out: &mut [[u8; 3]]) {
-    if colors.is_empty() {
+    if colors.is_empty() || l.zone >= d.zones.len() {
         return;
     }
     let start: usize = d.zones[..l.zone].iter().map(|z| z.count).sum();
@@ -132,11 +157,10 @@ pub fn place(d: &Device, l: &PcLight, colors: &[[u8; 3]], out: &mut [[u8; 3]]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::orgb::Zone;
     use showstopper_engine::geom::fixture_bulbs;
 
     fn keyboard() -> PcLight {
-        PcLight { id: "pc-keyboard".into(), name: "k".into(), device: "k".into(), zone: 0, grid: Some((6, 22)), leds: 112, header: false }
+        PcLight { id: "pc-keyboard".into(), name: "k".into(), device: 0, zone: 0, grid: Some((6, 22)), leds: 112, header: false }
     }
 
     #[test]

@@ -28,7 +28,7 @@
 <p class="note">The apps' file names, separated by commas, like Spotify.exe, chrome.exe.</p>
 
 <h2>Lights on the motherboard</h2>
-<p class="note">A fan's lights can't be counted by the PC. Change the number until the whole fan lights up.</p>
+<p class="note">A fan's lights can't be counted by the PC. Change the number until the whole fan lights up. 0 means nothing is plugged in there.</p>
 <div id="counts"></div>
 
 <h2>The house</h2>
@@ -52,11 +52,11 @@ function show(s) {
   if (document.activeElement !== $("#server")) $("#server").value = s.server;
   $("#status").textContent = (s.openrgb ? "Connected to OpenRGB." : "OpenRGB isn't running, so no light can be changed.")
     + (s.server ? (s.server_online ? " Connected to the house." : " No connection to the server.") : "");
-  const headers = s.lights.filter((l) => l.header);
+  const headers = s.headers;
   if (!$("#counts").contains(document.activeElement)) {
     $("#counts").replaceChildren(...headers.map((l) => {
       const label = document.createElement("label"), input = document.createElement("input");
-      Object.assign(input, { type: "number", min: 1, max: 120, value: l.leds });
+      Object.assign(input, { type: "number", min: 0, max: l.max, value: l.leds });
       input.onchange = () => api("settings", { light: l.id, leds: +input.value }).then(show, fail);
       label.append(l.name + " ", input);
       return label;
@@ -74,7 +74,16 @@ $("#listShows").onclick = () => api("house/shows").then((list) => {
   $("#shows").replaceChildren(...list.map((s) => {
     const li = document.createElement("li"), b = document.createElement("button");
     b.textContent = "Copy";
-    b.onclick = () => { b.textContent = "Copying…"; api("house/copy", { id: s.id }).then(() => b.textContent = "Copied", (e) => { b.textContent = "Copy"; fail(e); }); };
+    const copy = (replace) => {
+      b.textContent = "Copying…";
+      api("house/copy", { id: s.id, replace }).then(() => b.textContent = "Copied", (e) => {
+        b.textContent = "Copy";
+        if (!replace && e.message.includes("already on this PC")) {
+          if (confirm(`Replace the copy of "${s.name}" on this PC? Changes you made to it here are lost.`)) copy(true);
+        } else fail(e);
+      });
+    };
+    b.onclick = () => copy(false);
     li.append(b, " " + s.name);
     return li;
   }));

@@ -104,6 +104,9 @@ fn control(store: &mut Store, id: &str, cmd: &Value) {
     }
     if let Some(b) = cmd["brightness"].as_f64() {
         v["brightness"] = json!(b.clamp(0.0, 100.0).round() as u64);
+        if b > 0.0 && !cmd["on"].is_boolean() {
+            v["on"] = json!(true); // the screens show a dimmed light as on
+        }
     }
     let color = cmd["color"].as_array().map(|c| [0, 1, 2].map(|i| c.get(i).and_then(Value::as_u64).unwrap_or(0).min(255) as u8));
     if let Some([r, g, b]) = color.or_else(|| cmd["kelvin"].as_f64().map(kelvin_rgb)) {
@@ -244,9 +247,14 @@ fn upload(store: &Store, stem: &str, data: &Value) -> Result<String, &'static st
     Ok(format!("/media/{name}"))
 }
 
+pub fn is_media(name: &str) -> bool {
+    matches!(name.rsplit('.').next(), Some("jpg" | "png" | "mp3" | "wav" | "ogg" | "m4a"))
+}
+
 fn media(store: &Store, name: &str) -> Reply {
     let safe = !name.is_empty() && !name.contains("..") && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
-    match safe.then(|| std::fs::read(store.dir.join("media").join(name)).ok()).flatten() {
+    // pictures and sound only: nothing under /media may run as a page of ours
+    match (safe && is_media(name)).then(|| std::fs::read(store.dir.join("media").join(name)).ok()).flatten() {
         Some(body) => Reply { status: 200, kind: kind_of(name), body },
         None => fail(404, "No such file."),
     }
@@ -474,6 +482,12 @@ pub fn handle(app: &Arc<App>, method: &str, url: &str, body: &[u8]) -> Reply {
                 ok(json!({"t": t.unwrap_or(0.0)}))
             }
             (_, ["client-log"]) => ok(json!({})),
+            ("POST", ["pc", "show"]) => {
+                if let Some(show) = app.show_window.get() {
+                    show();
+                }
+                ok(json!({}))
+            }
             (_, ["pc", rest @ ..]) => house::pc_api(app, method, rest, &body),
             ("GET", r) if stub(r).is_some() => ok(stub(r).unwrap()),
             _ => {
@@ -543,8 +557,8 @@ mod tests {
 
     fn app() -> Arc<App> {
         let dir = std::env::temp_dir().join(format!("showstopper-web-{}", new_id()));
-        let app = Arc::new(App { store: Mutex::new(Store::open(dir).unwrap()), state: Default::default() });
-        lock(&app.state).lights = vec![PcLight { id: "pc-jrainbow1".into(), name: "CPU fan".into(), device: "d".into(), zone: 0, grid: None, leds: 8, header: true }];
+        let app = Arc::new(App { store: Mutex::new(Store::open(dir).unwrap()), state: Default::default(), show_window: Default::default() });
+        lock(&app.state).lights = vec![PcLight { id: "pc-jrainbow1".into(), name: "CPU fan".into(), device: 0, zone: 0, grid: None, leds: 8, header: true }];
         app
     }
 
@@ -586,5 +600,9 @@ mod tests {
         let app = app();
         assert_eq!(call(&app, "GET", "/media/..%2Fdata.json", Value::Null).0, 404);
         assert_eq!(call(&app, "GET", "/media/..", Value::Null).0, 404);
+        std::fs::write(lock(&app.store).dir.join("media/x.html"), "<script>").unwrap();
+        assert_eq!(call(&app, "GET", "/media/x.html", Value::Null).0, 404);
+        call(&app, "POST", "/api/control", json!({"ids": ["pc-jrainbow1"], "on": false}));
+        assert_eq!(call(&app, "POST", "/api/devices/pc-jrainbow1/control", json!({"brightness": 50})).1["on"], true);
     }
 }

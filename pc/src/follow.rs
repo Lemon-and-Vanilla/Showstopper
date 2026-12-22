@@ -123,7 +123,7 @@ mod tests {
         let (w, h) = (96, 54);
         let buf: Vec<u8> = (0..w * h).flat_map(|i| if i % w < w / 2 { [0, 0, 255, 255] } else { [255, 0, 0, 255] }).collect();
         let pic = shrink(&buf, w, h, w * 4, true);
-        let kb = PcLight { id: "k".into(), name: "k".into(), device: "k".into(), zone: 0, grid: Some((2, 4)), leds: 8, header: false };
+        let kb = PcLight { id: "k".into(), name: "k".into(), device: 0, zone: 0, grid: Some((2, 4)), leds: 8, header: false };
         assert_eq!(sample(&pic, &kb), [[255, 0, 0], [255, 0, 0], [0, 0, 255], [0, 0, 255]].repeat(2));
         let ring = PcLight { grid: None, leds: 4, header: true, ..kb };
         let s = sample(&pic, &ring);

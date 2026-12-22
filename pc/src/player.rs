@@ -108,6 +108,8 @@ pub struct State {
 pub struct App {
     pub store: Mutex<Store>,
     pub state: Mutex<State>,
+    /// brings the window up (set once the tray app is running)
+    pub show_window: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -164,12 +166,13 @@ impl App {
         let counts = lock(&self.store).data["settings"]["zones"].as_object().cloned().unwrap_or_default();
         let mut devices = client.devices()?;
         let mut changed = false;
-        for d in &devices {
-            client.go_direct(d)?;
-            changed |= d.direct_mode().is_some() && !d.paintable();
-        }
+        // only devices with a light of ours are taken over
         for l in lights::lights(&devices, &counts) {
-            let Some(d) = devices.iter().find(|d| d.name == l.device) else { continue };
+            let Some(d) = devices.iter().find(|d| d.index == l.device) else { continue };
+            if !d.paintable() {
+                client.go_direct(d)?;
+                changed = true;
+            }
             if l.header && d.zones[l.zone].count != l.leds {
                 client.resize(d, l.zone, l.leds)?;
                 changed = true;
@@ -195,7 +198,7 @@ impl App {
         loop {
             let started = Instant::now();
             let rescan = std::mem::take(&mut lock(&self.state).rescan);
-            if rescan || client.list_changed()? || scanned.elapsed() > Duration::from_secs(10) {
+            if rescan || client.list_changed()? || scanned.elapsed() > Duration::from_secs(2) {
                 self.scan(&mut client)?;
                 scanned = Instant::now();
             }
@@ -205,7 +208,7 @@ impl App {
                 (st.devices.clone(), st.lights.clone())
             };
             for d in &devices {
-                let mine: Vec<&PcLight> = lights.iter().filter(|l| l.device == d.name).collect();
+                let mine: Vec<&PcLight> = lights.iter().filter(|l| l.device == d.index).collect();
                 if mine.is_empty() {
                     continue;
                 }

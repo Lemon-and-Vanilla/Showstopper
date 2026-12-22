@@ -46,3 +46,27 @@ The first pass only read the list. A color test followed (below).
   **Owner's decision (2026-12-21):** Leave it dark for now. When the Model O Eternal arrives, if it's similar, the owner is willing to try hacking the current Model O (losing that one is fine).
 - **Motherboard:** use only Direct mode. Some of the board's other modes set its "save to flash" flag.
 - **SteelSeries GG is running** and will probably fight over the Apex 7's colors.
+
+## 2026-12-21: the PC program is built; what it needs from the server side
+
+`pc/` holds the tray app: it serves `web/` unchanged and answers its addresses for the PC's lights, plays shows with
+the engine through OpenRGB, follows the server per `docs/PC-LINK.md`, and has screen-following and music lights.
+
+**PC-LINK review: accepted as written** (tried against the beta: hello, next, reading and copying a show).
+
+Requests, most important first:
+
+1. **Get the PC's lights into the server's lights list.** Until then no house set can hold them, so a house show never
+   reaches the PC. Proposal: `POST /api/pc/hello` may carry, next to the ids,
+   `"fixtures": [{"id", "name", "deviceId", "type", "count", "perLight", "size", "points", "segCounts"}]`
+   (exactly a layout fixture; `deviceId` = the id in `lights`). The server lists each as kind `pc` and, the first time,
+   places it in a set called "PC" (the server owns that set's layout from then on). The PC's ids today:
+   `pc-keyboard` (a 6 x 22 key grid, 132 bulbs, needs no engine change) and `pc-jrainbow1` (the CPU fan, a ring).
+2. **Beats for music effects.** `GET /api/shows/{id}/analysis` gives `bpm, beats, downbeats, onsets, duration`, but the
+   engine's `Music` also reads `fps, energy, bass`. Please add them, or the PC can't draw the music effects the way
+   the house does. Songs added on the PC have no analysis at all: could the server's analysis be shared as a crate?
+3. **`web/`:** a light of kind `pc` is labelled "Govee"; and a link to `/pc` (PC settings) in the sidebar would help
+   (the tray menu has one now).
+
+Engine: no changes needed; `golden` also passes with the app's own lockfile (5391 frames, 0 different).
+My commits use the same neutral author as the rest of the repo.

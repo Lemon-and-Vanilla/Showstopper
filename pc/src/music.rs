@@ -2,7 +2,7 @@
 use crate::lights::{self, PcLight};
 use crate::player::{idle_color, lock, Colors, Source};
 use serde_json::Value;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -51,7 +51,7 @@ fn processes(apps: &[String]) -> Vec<u32> {
         .collect()
 }
 
-pub fn capture(pid: u32, on: &AtomicBool, level: &Mutex<(u32, f32)>) -> Result<(), Box<dyn std::error::Error>> {
+pub fn capture(pid: u32, on: &AtomicBool, level: &Mutex<HashMap<u32, f32>>) -> Result<(), Box<dyn std::error::Error>> {
     let _ = wasapi::initialize_mta();
     let format = WaveFormat::new(32, 32, SampleType::Float, 48000, 2, None);
     let mut client = AudioClient::new_application_loopback_client(pid, true)?;
@@ -75,29 +75,40 @@ pub fn capture(pid: u32, on: &AtomicBool, level: &Mutex<(u32, f32)>) -> Result<(
         let data: Vec<u8> = bytes.drain(..whole).collect();
         let mono: Vec<f32> = data.chunks_exact(8).map(|f| (f32::from_le_bytes(f[..4].try_into().unwrap()) + f32::from_le_bytes(f[4..].try_into().unwrap())) / 2.0).collect();
         meter.feed(&mono);
-        *lock(level) = (pid, meter.level);
+        lock(level).insert(pid, meter.level);
     }
     client.stop_stream()?;
     Ok(())
 }
 
 pub struct Listen {
-    level: Arc<Mutex<(u32, f32)>>,
+    level: Arc<Mutex<HashMap<u32, f32>>>,
     on: Arc<AtomicBool>,
 }
 
 impl Listen {
     pub fn start(apps: Vec<String>) -> Listen {
-        let level = Arc::new(Mutex::new((0, 0.0)));
+        let level = Arc::new(Mutex::new(HashMap::new()));
         let on = Arc::new(AtomicBool::new(true));
         let (l, o) = (level.clone(), on.clone());
         std::thread::spawn(move || {
+            // one listener for each running music app, so a paused one doesn't hide the one playing
             while o.load(Ordering::Relaxed) {
-                match processes(&apps).first() {
-                    Some(&pid) if capture(pid, &o, &l).is_ok() => {}
-                    _ => std::thread::sleep(Duration::from_secs(2)),
+                for pid in processes(&apps) {
+                    if lock(&l).contains_key(&pid) {
+                        continue;
+                    }
+                    lock(&l).insert(pid, 0.0);
+                    let (l, o) = (l.clone(), o.clone());
+                    std::thread::spawn(move || {
+                        let failed = capture(pid, &o, &l).is_err();
+                        if failed {
+                            std::thread::sleep(Duration::from_secs(5));
+                        }
+                        lock(&l).remove(&pid);
+                    });
                 }
-                lock(&l).1 = 0.0;
+                std::thread::sleep(Duration::from_secs(2));
             }
         });
         Listen { level, on }
@@ -126,7 +137,7 @@ pub fn meter_colors(l: &PcLight, color: [u8; 3], level: f32) -> Vec<[u8; 3]> {
 
 impl Source for Listen {
     fn colors(&mut self, lights: &[PcLight], idle: &Value) -> Colors {
-        let level = lock(&self.level).1;
+        let level = lock(&self.level).values().copied().fold(0.0, f32::max);
         lights.iter().map(|l| (l.id.clone(), meter_colors(l, idle_color(idle, &l.id), level))).collect()
     }
 }
@@ -145,7 +156,7 @@ mod tests {
             m.feed(&vec![0.0; 1600]);
         }
         assert!(m.level < 0.05);
-        let l = PcLight { id: "k".into(), name: "k".into(), device: "k".into(), zone: 0, grid: None, leds: 10, header: true };
+        let l = PcLight { id: "k".into(), name: "k".into(), device: 0, zone: 0, grid: None, leds: 10, header: true };
         let lit = |v: &Vec<[u8; 3]>| v.iter().filter(|c| c[0] > 100).count();
         assert_eq!(lit(&meter_colors(&l, [255, 0, 0], 0.0)), 0);
         assert!(lit(&meter_colors(&l, [255, 0, 0], 1.0)) >= 8);

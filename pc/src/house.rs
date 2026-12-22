@@ -59,9 +59,16 @@ fn set_clock(play: &mut Play, answer: &Value, gap: f64) {
     play.part = answer["part"].as_array().and_then(|p| Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?)));
 }
 
+fn light_ids(app: &App) -> Vec<String> {
+    lock(&app.state).lights.iter().map(|l| l.id.clone()).collect()
+}
+
 /// One connected stretch: hello, then follow what the server says until something fails or the settings change
 fn follow(app: &App, base: &str) -> Option<()> {
-    let ids: Vec<String> = lock(&app.state).lights.iter().map(|l| l.id.clone()).collect();
+    let ids = light_ids(app);
+    if ids.is_empty() {
+        return None; // OpenRGB hasn't been read yet: nothing to say hello with
+    }
     let sent = now_ms() as f64;
     let hello = post(base, "/api/pc/hello", &json!({"name": NAME, "lights": ids}), 3).ok()?;
     let gap = hello["server_ms"].as_f64()? - (sent + now_ms() as f64) / 2.0;
@@ -70,7 +77,8 @@ fn follow(app: &App, base: &str) -> Option<()> {
     let mut state = Value::Null;
     let mut shown: Option<(String, u64)> = None;
     while since.elapsed() < Duration::from_secs(240) {
-        if server(&lock(&app.store)).as_deref() != Some(base) {
+        // new settings, or lights that appeared since the hello: start over
+        if server(&lock(&app.store)).as_deref() != Some(base) || light_ids(app) != ids {
             return Some(());
         }
         let answer = post(base, "/api/pc/next", &json!({"name": NAME, "state": state}), 30).ok()?;
@@ -128,25 +136,37 @@ fn settings(app: &App) -> Value {
     };
     let st = lock(&app.state);
     let lights: Vec<Value> = st.lights.iter().map(|l| json!({"id": l.id, "name": l.name, "header": l.header, "leds": l.leds})).collect();
+    let counts = s["zones"].as_object().cloned().unwrap_or_default();
+    let headers: Vec<Value> = lights::headers(&st.devices, &counts).into_iter().map(|(id, name, leds, max)| json!({"id": id, "name": name, "leds": leds, "max": max.min(120)})).collect();
     json!({
         "mode": s["mode"].as_str().unwrap_or("off"), "server": server.unwrap_or_default(), "server_online": st.server_online,
         "music_apps": s["music_apps"].as_array().cloned().unwrap_or_else(|| vec![json!(crate::music::DEFAULT_APPS[0])]),
-        "openrgb": st.connected, "lights": lights, "playing": st.local.as_ref().is_some_and(|p| p.output),
+        "openrgb": st.connected, "lights": lights, "headers": headers, "playing": st.local.as_ref().is_some_and(|p| p.output),
     })
 }
 
 /// Set how many LEDs a header has, and draw its light again in the layout
 fn set_leds(app: &App, id: &str, leds: u64) {
-    let light = lock(&app.state).lights.iter().find(|l| l.id == id && l.header).cloned();
-    let Some(mut light) = light else { return };
-    light.leds = (leds as usize).clamp(1, 120);
+    let counts = lock(&app.store).data["settings"]["zones"].as_object().cloned().unwrap_or_default();
+    let header = lights::headers(&lock(&app.state).devices, &counts).into_iter().find(|h| h.0 == id);
+    let Some((_, name, _, max)) = header else { return };
+    let light = lights::PcLight { id: id.into(), name, device: 0, zone: 0, grid: None, leds: (leds as usize).min(max).min(120), header: true };
     let mut store = lock(&app.store);
     if !store.data["settings"]["zones"].is_object() {
         store.data["settings"]["zones"] = json!(Map::new());
     }
     store.data["settings"]["zones"][id] = json!(light.leds);
     let fresh = lights::fixture(&light, 0);
-    for f in store.data["layout"]["fixtures"].as_array_mut().into_iter().flatten().filter(|f| f["deviceId"] == id) {
+    if light.leds == 0 {
+        // switched off: off the drawing too, and placed afresh if switched on again
+        if let Some(a) = store.data["layout"]["fixtures"].as_array_mut() {
+            a.retain(|f| f["deviceId"] != id);
+        }
+        if let Some(m) = store.data["placed"].as_object_mut() {
+            m.shift_remove(id);
+        }
+    }
+    for f in store.data["layout"]["fixtures"].as_array_mut().into_iter().flatten().filter(|f| f["deviceId"] == id && light.leds > 0) {
         // keep where it was put; only its bulbs change (the ring is rebuilt around the old middle)
         let middle = |f: &Value| {
             let p: Vec<(f64, f64)> = f["points"].as_array().into_iter().flatten().filter_map(|p| Some((p[0].as_f64()?, p[1].as_f64()?))).collect();
@@ -169,10 +189,14 @@ fn set_leds(app: &App, id: &str, leds: u64) {
 /// Copy one house show, its song and its beats to the PC
 fn copy_show(app: &App, base: &str, id: &str) -> Option<()> {
     let mut show = get(base, &format!("/api/shows/{id}"))?;
+    // the server's answer is not trusted: a show is an object, and its clips are objects
+    if !show.is_object() || !show["clips"].as_array().is_none_or(|c| c.iter().all(Value::is_object)) {
+        return None;
+    }
     let analysis = get(base, &format!("/api/shows/{id}/analysis")).map(|a| a["analysis"].clone()).filter(Value::is_object);
     let dir = lock(&app.store).dir.join("media");
     if let Some(name) = show["audio"].as_str().and_then(|a| a.strip_prefix("/media/")).map(String::from) {
-        if name.contains("..") || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
+        if name.contains("..") || !web::is_media(&name) || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
             return None;
         }
         let mut bytes = vec![];
@@ -195,8 +219,13 @@ fn copy_show(app: &App, base: &str, id: &str) -> Option<()> {
     let mut store = lock(&app.store);
     show["id"] = json!(id);
     store.data["shows"][id] = show;
-    if let Some(a) = analysis {
-        store.data["analysis"][id] = a;
+    match analysis {
+        Some(a) => store.data["analysis"][id] = a,
+        None => {
+            if let Some(m) = store.data["analysis"].as_object_mut() {
+                m.shift_remove(id);
+            }
+        }
     }
     store.save().ok()
 }
@@ -236,6 +265,9 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
             Some(list) => reply(200, list),
             None => reply(502, json!({"error": NO_SERVER})),
         },
+        ("POST", ["house", "copy"]) if body["replace"] != true && safe_id(&body["id"]).is_some_and(|id| lock(&app.store).data["shows"].get(id).is_some()) => {
+            reply(409, json!({"error": "That show is already on this PC."}))
+        }
         ("POST", ["house", "copy"]) => match (base, safe_id(&body["id"])) {
             (Some(b), Some(id)) => match copy_show(app, &b, id) {
                 Some(()) => reply(200, json!({})),

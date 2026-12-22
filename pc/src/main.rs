@@ -26,9 +26,11 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let Some(appdata) = std::env::var_os("APPDATA") else { return };
     let Ok(store) = Store::open(std::path::PathBuf::from(appdata).join("Showstopper")) else { return };
-    let app = Arc::new(App { store: Mutex::new(store), state: Default::default() });
+    let app = Arc::new(App { store: Mutex::new(store), state: Default::default(), show_window: Default::default() });
     if web::serve(app.clone(), web::PORT).is_err() {
-        return; // already running
+        // already running: have that one show its window
+        let _ = ureq::post(&format!("http://127.0.0.1:{}/api/pc/show", web::PORT)).call();
+        return;
     }
     app.clone().run();
     house::run(app.clone());
@@ -42,6 +44,11 @@ fn main() {
     let hidden = args.iter().any(|a| a == "--hidden");
     tauri::Builder::default()
         .setup(move |t| {
+            let handle = t.handle().clone();
+            let _ = app.show_window.set(Box::new(move || {
+                let h = handle.clone();
+                let _ = handle.run_on_main_thread(move || open(&h, "/"));
+            }));
             let item = |id: &str, text: &str| MenuItem::with_id(t, id, text, true, None::<&str>);
             let menu = Menu::with_items(t, &[&item("open", "Lights and shows")?, &item("house", "House")?, &item("pc", "PC settings")?, &item("quit", "Quit")?])?;
             TrayIconBuilder::new()
