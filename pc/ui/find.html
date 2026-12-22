@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find lights · Showstopper</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/pc-hook.js"></script>
+<script src="/pc-lights.js"></script>
+<style>
+  main { overflow: auto; padding: 20px 24px; line-height: 1.5; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin: 16px 0 28px; max-width: 70rem; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .card.on { border-color: #8ab4ff; box-shadow: 0 0 0 1px #8ab4ff; }
+  .card h3 { margin: 0 0 2px; font-size: 1rem; }
+  .bulbs { display: flex; height: 16px; margin: 10px 0; border-radius: 8px; overflow: hidden; background: #0b0d10; }
+  .bulbs i { flex: 1; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .note { color: var(--ink2); margin: 0; }
+  main button, main input { font: inherit; background: var(--field); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; min-height: 36px; padding: 0 12px; }
+  main button { cursor: pointer; }
+  main button:hover { background: var(--hover); }
+  main button[aria-pressed=true] { background: #8ab4ff; color: #0b0d10; font-weight: 600; }
+  main button:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+  main input { width: 5rem; }
+  .card a { color: #8ab4ff; }
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side" id="side"><div class="brand"><span class="logo"></span><span>Showstopper</span></div></aside>
+<main>
+<div class="row"><h1 style="margin-right:auto">Find lights</h1><button id="stop" hidden>Stop</button></div>
+<p class="note" id="hint" role="status">Blink something to see where it is. Everything else goes dark meanwhile.</p>
+<div class="cards" id="found"></div>
+<h2>Light plugs on the motherboard</h2>
+<p class="note">Fans and strips plug in here. The PC can't tell what's on a plug, so try each one and look inside the case.</p>
+<div class="cards" id="plugs"></div>
+</main>
+</div>
+<script>
+let lights = [], headers = [], test = null, bars = {};
+const fail = (e) => { $("#hint").textContent = e.message; };
+const say = (t) => { $("#hint").textContent = t; };
+const button = (key, textContent, onclick, on) => { const b = html("button", { textContent, onclick }); b.setAttribute("data-key", key); if (on !== undefined) b.setAttribute("aria-pressed", on); return b; };
+const tryIt = (id, how) => api("pc/devices", { id, test: how }).then(take);
+
+function card(id, name, note, ...more) {
+  const l = lights.find((x) => x.id === id), on = test?.id === id, c = html("section", { className: on ? "card on" : "card" }, html("h3", { textContent: name }), html("p", { className: "note", textContent: note }));
+  if (l) {
+    const bar = html("div", { className: "bulbs" }, ...l.px.slice(0, 44).map(() => html("i")));
+    bars[id] = bar;
+    const one = on && Number.isInteger(test.how), order = l.px.map((_, i) => i).filter((i) => !l.keys || l.keys[i]);
+    const step = (by) => tryIt(id, order[(order.indexOf(one ? test.how : order[0]) + by + order.length) % order.length]).catch(fail);
+    const link = html("a", { href: "/devices#" + id, textContent: "Edit its lights" });
+    link.setAttribute("data-key", "edit " + id);
+    c.append(bar, html("div", { className: "row" },
+      button("blink " + id, on && test.how === "blink" ? "Stop" : "Blink", () => tryIt(id, on && test.how === "blink" ? false : "blink").catch(fail), on && test.how === "blink"),
+      button("one " + id, one ? "Stop" : "One at a time", () => tryIt(id, one ? false : order[0]).catch(fail), one)));
+    if (one) c.append(html("p", { className: "row" }, button("prev " + id, "◀", () => step(-1)), html("span", { textContent: l.keys?.[test.how] || `Light ${test.how + 1} of ${l.px.length}` }), button("next " + id, "▶", () => step(1))));
+    c.append(html("p", {}, link));
+  }
+  c.append(...more);
+  return c;
+}
+/** Give the plug some lights, wait for them to be there, and blink them */
+async function tryPlug(h) {
+  say(`Trying ${h.name}…`);
+  await api("pc/settings", { light: h.id, leds: 30 });
+  for (let i = 0; i < 12; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    try { await tryIt(h.id, "blink"); await load(); return say(`${h.name} is blinking. If nothing lights up, choose "Nothing here".`); } catch { /* not ready yet */ }
+  }
+  throw new Error("That plug didn't answer.");
+}
+function plug(h) {
+  if (!h.leds) return card(h.id, h.name, "Not in use", html("p", {}, button("try " + h.id, "Try this plug", () => tryPlug(h).catch(fail))));
+  const n = html("input", { type: "number", min: 1, max: h.max, value: h.leds, title: "Number of lights" });
+  n.setAttribute("data-key", "n " + h.id);
+  n.setAttribute("aria-label", `Number of lights on ${h.name}`);
+  const set = (leds) => api("pc/settings", { light: h.id, leds }).then(() => setTimeout(() => load().catch(fail), 1500), fail);
+  n.onchange = () => { if (+n.value > 0) set(+n.value); else n.value = h.leds; }; // emptied by accident: "Nothing here" is the way to 0
+  return card(h.id, h.name, "In use", html("p", { className: "row" }, "Number of lights ", n),
+    html("p", {}, button("none " + h.id, "Nothing here", async () => {
+      if (!confirm(`Stop using ${h.name}? Its place on your photo is forgotten.`)) return;
+      if (test?.id === h.id) await tryIt(h.id, false).catch(fail);
+      set(0);
+    })));
+}
+let frame = {};
+function paint() {
+  for (const id in bars) [...bars[id].children].forEach((b, i, all) => {
+    const px = frame[id] || "", n = px.length / 6, k = Math.floor(i * n / all.length);
+    // the brightest of the lights this piece stands for, so that a single one still shows
+    let best = "000000";
+    for (let j = k; j < Math.max(k + 1, Math.floor((i + 1) * n / all.length)); j++) { const c = px.slice(j * 6, j * 6 + 6); if (parseInt(c, 16) > parseInt(best, 16)) best = c; }
+    b.style.background = "#" + best;
+  });
+}
+function draw() {
+  bars = {};
+  $("#stop").hidden = !test;
+  keepFocus($("main"), () => {
+    $("#found").replaceChildren(...lights.filter((l) => !l.header).map((l) => card(l.id, l.name, l.online ? `${l.keys ? l.keys.filter(Boolean).length : l.px.length} lights` : "Not answering")));
+    $("#plugs").replaceChildren(...headers.map(plug));
+  });
+  paint();
+}
+function take(s) { ({ lights, test } = s); draw(); }
+async function load() {
+  const [d, s] = await Promise.all([api("pc/devices"), api("pc/settings")]);
+  headers = s.headers;
+  take(d);
+}
+$("#stop").onclick = () => tryIt(test.id, false).catch(fail);
+load().catch(fail);
+watchLights((f) => { frame = f; paint(); });
+setInterval(() => { if (document.activeElement?.tagName !== "INPUT") load().catch(() => {}); }, 3000);
+</script>
+</body>
+</html>

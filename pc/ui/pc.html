@@ -6,95 +6,159 @@
 <title>Gaming modes · Showstopper</title>
 <link rel="stylesheet" href="/style.css">
 <script src="/pc-hook.js"></script>
+<script src="/pc-lights.js"></script>
 <style>
-  main { overflow: auto; padding: 24px 32px; line-height: 1.5; }
-  main > * { max-width: 40rem; }
-  h2 { margin-top: 2rem; font-size: 1.1rem; }
-  main input:not([type=radio]), main button { font: inherit; background: var(--field); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: .35rem .6rem; }
-  input[type=number] { width: 5rem; }
-  main label { display: block; margin: .4rem 0; }
-  main li { margin: .4rem 0; }
-  .note { color: var(--ink2); }
+  main { overflow: auto; padding: 20px 24px; line-height: 1.5; }
+  main > * { max-width: 66rem; }
+  h2 { margin: 30px 0 4px; font-size: 1.15rem; }
+  .note { color: var(--ink2); margin: 0; }
+  main button, main input:not([type=radio]) { font: inherit; background: var(--field); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; min-height: 36px; padding: 0 12px; }
+  main button { cursor: pointer; }
+  main button:hover { background: var(--hover); }
+  main button[aria-pressed=true] { background: #8ab4ff; color: #0b0d10; font-weight: 600; }
+  main a { color: #8ab4ff; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin: 14px 0; }
+  .looks { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .card { position: relative; display: block; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; cursor: pointer; }
+  .card:hover { border-color: #56606a; }
+  .card:has(input:checked) { border-color: #8ab4ff; box-shadow: 0 0 0 1px #8ab4ff; }
+  .card:has(input:focus-visible) { outline: 2px solid #8ab4ff; outline-offset: 3px; }
+  .card input { position: absolute; opacity: 0; }
+  .card svg { display: block; width: 100%; background: #0b0d10; }
+  .card div { padding: 12px 14px 14px; }
+  .card b { display: block; }
+  .card .is { position: absolute; top: 10px; right: 10px; padding: 1px 9px; border-radius: 9px; background: #8ab4ff; color: #0b0d10; font-size: .8rem; font-weight: 600; visibility: hidden; }
+  .card:has(input:checked) .is { visibility: visible; }
+  details { border-top: 1px solid var(--line); padding: 12px 0; margin-top: 12px; }
+  summary { cursor: pointer; font-weight: 600; }
+  main li { margin: 6px 0; }
+
+  /* the little scenes */
+  .case { fill: #20262b; }
+  .paint { fill: #ff8c32; }
+  .film .paint, .film .shot { fill: #1f6bff; animation: film 9s infinite; }
+  .film .b { animation-delay: -.25s; }
+  @keyframes film { 0%, 28% { fill: #1f6bff } 33%, 61% { fill: #ff5a1f } 66%, 95% { fill: #19c26b } 100% { fill: #1f6bff } }
+  .song .paint { fill: #a040ff; animation: thump .6s infinite; }
+  .song .bar { fill: #a040ff; transform-box: fill-box; transform-origin: bottom; animation: bounce .6s infinite alternate; }
+  @keyframes thump { 0% { opacity: 1 } 100% { opacity: .2 } }
+  @keyframes bounce { from { transform: scaleY(.2) } to { transform: scaleY(1) } }
+  .dot { animation: thump 1.2s infinite; }
+  .bars .dot { transform-box: fill-box; transform-origin: bottom; animation: bounce .5s infinite alternate; }
+  .chase .dot { animation-timing-function: linear; }
+  .beats .dot { animation: colors 2.4s infinite step-end; }
+  @keyframes colors { 0% { fill: #ff3b3b } 25% { fill: #ffc42e } 50% { fill: #2ee6a0 } 75% { fill: #5a7bff } }
+  @media (prefers-reduced-motion: reduce) { .card svg * { animation: none !important; } }
 </style>
 </head>
 <body>
 <div class="app">
 <aside class="side" id="side"><div class="brand"><span class="logo"></span><span>Showstopper</span></div></aside>
 <main>
-<h1>Gaming modes</h1>
+<h1>Modes</h1>
 <p id="status" class="note" role="status"></p>
+<p class="note">What the lights do when no show is playing:</p>
+<div class="cards" id="modes" role="radiogroup" aria-label="Mode"></div>
 
-<h2>When no show is playing</h2>
-<label><input type="radio" name="mode" value="off"> Each light shows the color you picked for it on the Lights screen</label>
-<label><input type="radio" name="mode" value="screen"> Immersive mode: the lights follow the main screen</label>
-<label><input type="radio" name="mode" value="music"> Music lights: move with the music</label>
-<label>Music apps <input id="apps" size="30"> <button id="saveApps">Save</button></label>
-<p class="note">The apps' file names, separated by commas, like Spotify.exe, chrome.exe.</p>
-
-<h2>Lights on the motherboard</h2>
-<p class="note">A fan's lights can't be counted by the PC. Change the number until the whole fan lights up. 0 means nothing is plugged in there.</p>
-<div id="counts"></div>
-
-<section id="mouse" hidden>
-<h2>Mouse</h2>
-<p class="note"><span id="mouseName"></span> can't show live colors. It can only save one color in its own memory, so shows and modes leave it alone.</p>
-<label>Color <input type="color" id="mouseColor" value="#1030ff"> <button id="saveMouse">Save to the mouse</button></label>
+<section id="music" hidden>
+<h2>How the lights show the music</h2>
+<p class="note">Picked here for every light. For a different one on each, use <a href="/devices">Devices</a>.</p>
+<div class="cards looks" id="looks" role="radiogroup" aria-label="Music look"></div>
+<div class="row" role="group" aria-label="Colors"><button id="own">My colors</button><button id="rainbow">Moving rainbow</button></div>
+<div class="row"><label for="apps">Listen to</label><input id="apps" size="30"><button id="saveApps">Save</button></div>
+<p class="note">The music apps' file names, separated by commas, like Spotify.exe, chrome.exe.</p>
 </section>
 
-<h2>The house</h2>
-<label>Server address <input id="server" size="30" placeholder="http://homeserver:8080"> <button id="saveServer">Save</button></label>
-<p><button id="listShows">Copy a show from the house…</button></p>
+<h2>More</h2>
+<details><summary>Copy a show from the house</summary>
+<div class="row"><label for="server">Server address</label><input id="server" size="30" placeholder="http://homeserver:8080"><button id="saveServer">Save</button></div>
+<button id="listShows">Show the house's shows</button>
 <ul id="shows"></ul>
+</details>
+<details id="mouse" hidden><summary>Mouse color</summary>
+<p class="note"><span id="mouseName"></span> can't show live colors. It can only save one color in its own memory, so shows and modes leave it alone.</p>
+<div class="row"><label for="mouseColor">Color</label><input type="color" id="mouseColor" value="#1030ff"><button id="saveMouse">Save to the mouse</button></div>
+</details>
+<p class="note">To set how many lights are on a fan, go to <a href="/find">Find lights</a>.</p>
 </main>
 </div>
 
 <script>
-const $ = (s) => document.querySelector(s);
-async function api(path, body) {
-  const r = await fetch("/api/pc/" + path, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || r.statusText);
-  return data;
-}
-let last = {};
+// a small desk: monitor with light behind it, keyboard, fan
+const desk = (kind, inside) => `<svg viewBox="0 0 230 120" class="${kind}" aria-hidden="true">
+  <rect class="paint b" x="30" y="10" width="112" height="66" rx="10" opacity=".55"/><rect x="38" y="17" width="96" height="52" rx="4" fill="#12161a"/>${inside}
+  <rect class="case" x="78" y="76" width="16" height="10"/>
+  ${[0, 1].map((r) => [...Array(9)].map((_, i) => `<rect class="paint" x="${34 + i * 12}" y="${92 + r * 10}" width="10" height="8" rx="2"/>`).join("")).join("")}
+  <rect class="case" x="168" y="26" width="46" height="86" rx="6"/>
+  ${[...Array(10)].map((_, i) => `<circle class="paint" cx="${(191 + 15 * Math.sin(i * Math.PI / 5)).toFixed(1)}" cy="${(56 - 15 * Math.cos(i * Math.PI / 5)).toFixed(1)}" r="3.4"/>`).join("")}</svg>`;
+const MODES = [
+  ["off", "Your colors", "The colors and designs you made for each device.", desk("still", "")],
+  ["screen", "Immersive", "The lights follow what's on your main screen.", desk("film", '<rect class="shot" x="42" y="21" width="88" height="44" rx="2"/>')],
+  ["music", "Music", "The lights move with your music.", desk("song", [...Array(8)].map((_, i) => `<rect class="bar" x="${47 + i * 10}" y="28" width="7" height="34" rx="2" style="animation-duration:${.35 + (i * 37 % 40) / 100}s"/>`).join(""))],
+];
+// each look on a row of nine lights: how late each one joins in
+const LOOKS = [["pulse", "Pulse", "Swells with the bass", () => 0, () => [1, 1]], ["spread", "Spread", "Grows outward when loud", (i) => Math.abs(i - 4) * .06, (i) => [Math.abs(i - 4) < 3 ? 1 : .15, 1]], ["bars", "Pitch bars", "Low to high notes", (i) => -(i * 37 % 50) / 60, (i) => [1, [1, .8, .9, .55, .65, .4, .5, .25, .3][i]]],
+  ["wave", "Wave", "Hits roll along", (i) => Math.abs(i - 4) * .2, (i) => [[.3, 1, .3, .15, .1, .15, .3, 1, .3][i], 1]], ["chase", "Chase", "A spot runs round", (i) => i * .133, (i) => [[.1, .1, .15, .3, .55, 1, .1, .1, .1][i], 1]], ["beats", "Beat colors", "New color each beat", () => 0, (i) => [1, 1, ["#ff3b3b", "#ffc42e", "#2ee6a0", "#5a7bff"][i >> 1 & 3]]]];
+const strip = (key, late, still) => `<svg viewBox="0 0 150 60" class="${key}" aria-hidden="true">${[...Array(9)].map((_, i) => {
+  const [bright, tall, color = "#8ab4ff"] = still(i);
+  return `<rect class="dot" x="${12 + i * 14.3}" y="${46 - 32 * tall}" width="11" height="${32 * tall}" rx="4" style="opacity:${bright};fill:${color};animation-delay:${late(i) - 1.2}s"/>`;
+}).join("")}</svg>`;
+const card = (group, [key, name, what, picture]) => {
+  const c = html("label", { className: "card", innerHTML: picture });
+  c.prepend(html("input", { type: "radio", name: group, value: key }), html("span", { className: "is", textContent: "On" }));
+  c.append(html("div", {}, html("b", { textContent: name }), html("span", { className: "note", textContent: what })));
+  return c;
+};
+$("#modes").append(...MODES.map((m) => card("mode", m)));
+$("#looks").append(...LOOKS.map(([key, name, what, late, still]) => card("look", [key, name, what, strip(key, late, still)])));
+
+const pc = (path, body) => api("pc/" + path, body);
+const fail = (e) => { $("#status").textContent = e.message; };
+let last = {}, lights = [];
 function show(s) {
   last = s;
-  $(`input[value="${s.mode}"]`).checked = true;
+  const mode = $(`input[name=mode][value="${s.mode}"]`);
+  if (mode) mode.checked = true;
+  $("#music").hidden = s.mode !== "music";
   if (document.activeElement !== $("#apps")) $("#apps").value = s.music_apps.join(", ");
   if (document.activeElement !== $("#server")) $("#server").value = s.server;
-  $("#status").textContent = (s.openrgb ? "Connected to OpenRGB." : "OpenRGB isn't running, so no light can be changed.")
+  $("#status").textContent = (s.playing ? "A show is playing. " : "") + (s.openrgb ? "Connected to OpenRGB." : "OpenRGB isn't running, so the keyboard and fan can't be changed.")
     + (s.server ? (s.server_online ? " Connected to the house." : " No connection to the server.") : "");
   $("#mouse").hidden = !s.mouse;
   $("#mouseName").textContent = s.mouse || "";
-  const headers = s.headers;
-  if (!$("#counts").contains(document.activeElement)) {
-    $("#counts").replaceChildren(...headers.map((l) => {
-      const label = document.createElement("label"), input = document.createElement("input");
-      Object.assign(input, { type: "number", min: 0, max: l.max, value: l.leds });
-      input.onchange = () => api("settings", { light: l.id, leds: +input.value }).then(show, fail);
-      label.append(l.name + " ", input);
-      return label;
-    }));
-  }
 }
-const fail = (e) => { $("#status").textContent = e.message; };
+function showLooks(d) {
+  lights = d.lights;
+  // one is marked only when every light has it
+  document.querySelectorAll("input[name=look]").forEach((r) => { r.checked = lights.length > 0 && lights.every((l) => l.music === r.value); });
+  $("#own").setAttribute("aria-pressed", lights.every((l) => !l.rainbow));
+  $("#rainbow").setAttribute("aria-pressed", lights.length > 0 && lights.every((l) => l.rainbow));
+}
+async function dressAll(change) {
+  let d;
+  for (const l of lights) d = await pc("devices", { id: l.id, ...change });
+  if (d) showLooks(d);
+}
 document.querySelectorAll("input[name=mode]").forEach((r) => r.onchange = () => {
   if (r.value !== "off" && last.playing && !confirm("This will stop the show.")) return show(last);
-  api("settings", { mode: r.value }).then(show, fail);
+  pc("settings", { mode: r.value }).then(show, fail);
 });
-$("#saveApps").onclick = () => api("settings", { music_apps: $("#apps").value.split(",").map((a) => a.trim()).filter(Boolean) }).then(show, fail);
-$("#saveServer").onclick = () => api("settings", { server: $("#server").value.trim() }).then(show, fail);
+document.querySelectorAll("input[name=look]").forEach((r) => r.onchange = () => dressAll({ music: r.value }).catch(fail));
+$("#own").onclick = () => dressAll({ rainbow: false }).catch(fail);
+$("#rainbow").onclick = () => dressAll({ rainbow: true }).catch(fail);
+$("#saveApps").onclick = () => pc("settings", { music_apps: $("#apps").value.split(",").map((a) => a.trim()).filter(Boolean) }).then(show, fail);
+$("#saveServer").onclick = () => pc("settings", { server: $("#server").value.trim() }).then(show, fail);
 $("#saveMouse").onclick = () => {
   if (!confirm("This writes the color into the mouse's memory, along with its other settings such as DPI. Changing it now and then is fine. If the mouse feels different afterward, set its DPI again in its own app. Save it?")) return;
-  api("mouse", { color: $("#mouseColor").value }).then(() => { $("#status").textContent = "Sent to the mouse."; }, fail);
+  pc("mouse", { color: $("#mouseColor").value }).then(() => { $("#status").textContent = "Sent to the mouse."; }, fail);
 };
-$("#listShows").onclick = () => api("house/shows").then((list) => {
+$("#listShows").onclick = () => pc("house/shows").then((list) => {
   $("#shows").replaceChildren(...list.map((s) => {
-    const li = document.createElement("li"), b = document.createElement("button");
-    b.textContent = "Copy";
+    const b = html("button", { textContent: "Copy" });
     const copy = (replace) => {
       b.textContent = "Copying…";
-      api("house/copy", { id: s.id, replace }).then(() => b.textContent = "Copied", (e) => {
+      pc("house/copy", { id: s.id, replace }).then(() => { b.textContent = "Copied"; }, (e) => {
         b.textContent = "Copy";
         if (!replace && e.message.includes("already on this PC")) {
           if (confirm(`Replace the copy of "${s.name}" on this PC? Changes you made to it here are lost.`)) copy(true);
@@ -102,11 +166,10 @@ $("#listShows").onclick = () => api("house/shows").then((list) => {
       });
     };
     b.onclick = () => copy(false);
-    li.append(b, " " + s.name);
-    return li;
+    return html("li", {}, b, " " + s.name);
   }));
 }, fail);
-const refresh = () => api("settings").then(show, fail);
+const refresh = () => Promise.all([pc("settings").then(show), pc("devices").then(showLooks)]).catch(fail);
 refresh();
 setInterval(refresh, 3000);
 </script>

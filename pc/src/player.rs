@@ -89,6 +89,48 @@ pub trait Source: Send {
     fn colors(&mut self, lights: &[PcLight], idle: &Value) -> Colors;
 }
 
+/// How a light shows itself when it is looked for
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Try {
+    /// a spot of light goes round it
+    Round,
+    /// all of it blinks, and every other light is dark
+    Blink,
+    /// only this bulb is on, and every other light is dark
+    One(usize),
+}
+
+pub struct Test {
+    pub id: String,
+    pub how: Try,
+    pub until: Instant,
+}
+
+impl Test {
+    /// `ms`: the time, for what moves
+    pub fn show(&self, ms: u64, out: &mut Colors) {
+        if !out.contains_key(&self.id) {
+            return; // it was unplugged or switched off meanwhile: the others aren't kept dark for it
+        }
+        if self.how != Try::Round {
+            out.iter_mut().filter(|(id, _)| **id != self.id).for_each(|(_, px)| px.fill([0; 3]));
+        }
+        let Some(px) = out.get_mut(&self.id) else { return };
+        let n = px.len() as f32;
+        // once round in two seconds, gliding from one bulb to the next
+        let (at, wide) = ((ms % 2000) as f32 / 2000.0 * n, (n / 10.0).max(1.0));
+        for (i, c) in px.iter_mut().enumerate() {
+            let d = (i as f32 - at).rem_euclid(n);
+            let k = match self.how {
+                Try::Round => (1.0 - d.min(n - d) / wide).max(0.0),
+                Try::Blink => (ms % 1000 < 500) as u8 as f32,
+                Try::One(one) => (i == one) as u8 as f32,
+            };
+            *c = [(k * 255.0) as u8; 3];
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct State {
     pub devices: Vec<Device>,
@@ -105,6 +147,8 @@ pub struct State {
     pub now: Colors,
     /// set to have the light list and header sizes worked out again
     pub rescan: bool,
+    /// a light being looked for or tried out
+    pub test: Option<Test>,
     /// a color the owner asked to have saved in the mouse, once
     pub mouse_color: Option<[u8; 3]>,
 }
@@ -137,6 +181,19 @@ pub fn idle_color(idle: &Value, id: &str) -> [u8; 3] {
     c.map(|x| (x as f64 * k).round() as u8)
 }
 
+/// What a light's bulbs show when nothing plays: the owner's design for it, or its one color
+pub fn idle_colors(idle: &Value, l: &PcLight) -> Vec<[u8; 3]> {
+    let (v, n) = (&idle[&l.id], lights::bulbs(l));
+    let design = v["px"].as_array().filter(|p| v["painted"] == true && !p.is_empty());
+    let Some(px) = design else { return vec![idle_color(idle, &l.id); n] };
+    if v["on"] == false {
+        return vec![[0; 3]; n];
+    }
+    let k = v["brightness"].as_f64().unwrap_or(60.0).clamp(0.0, 100.0) / 100.0;
+    // one made for another number of lights is stretched to fit
+    (0..n).map(|i| px[i * px.len() / n].as_str().and_then(rgb).unwrap_or([0; 3]).map(|x| (x as f64 * k).round() as u8)).collect()
+}
+
 impl State {
     pub fn online(&self, l: &PcLight) -> bool {
         if l.device == lights::OFF_BOARD { self.backlight } else { self.connected }
@@ -149,7 +206,7 @@ impl App {
         let idle = lock(&self.store).data["idle"].clone();
         let mut st = lock(&self.state);
         let State { local, house, live_source, lights, .. } = &mut *st;
-        let mut out: Colors = lights.iter().map(|l| (l.id.clone(), vec![idle_color(&idle, &l.id); lights::bulbs(l)])).collect();
+        let mut out: Colors = lights.iter().map(|l| (l.id.clone(), idle_colors(&idle, l))).collect();
         let now = Instant::now();
         for slot in [local, house] {
             let Some(play) = slot else { continue };
@@ -168,8 +225,21 @@ impl App {
         if let Some(source) = live_source.as_mut().filter(|_| house.is_none()) {
             out.extend(source.colors(lights, &idle));
         }
+        if let Some(test) = st.test.as_ref().filter(|t| t.until > now) {
+            test.show(crate::store::now_ms(), &mut out);
+        }
         st.now = out.clone();
         out
+    }
+
+    /// A light's colors in the order of its LEDs
+    pub fn wired(&self, l: &PcLight, colors: &[[u8; 3]]) -> Vec<[u8; 3]> {
+        if !matches!(l.shape(), lights::Shape::Ring | lights::Shape::Loop) {
+            return colors.to_vec();
+        }
+        let store = lock(&self.store);
+        let v = &store.data["idle"][&l.id];
+        lights::wired(colors, v["turn"].as_u64().unwrap_or(0) as usize, v["flip"] == true)
     }
 
     fn scan(&self, client: &mut Client) -> std::io::Result<()> {
@@ -255,7 +325,7 @@ impl App {
                 let mut out = d.colors.clone();
                 for l in mine {
                     if let Some(c) = colors.get(&l.id) {
-                        lights::place(d, l, c, &mut out);
+                        lights::place(d, l, &self.wired(l, c), &mut out);
                     }
                 }
                 // a still picture is sent again every second: keyboards fall back to their own look otherwise
@@ -308,8 +378,29 @@ mod tests {
     }
 
     #[test]
+    fn a_light_looked_for_is_the_only_one_on() {
+        let lit = |how, ms| {
+            let mut out = Colors::from([("a".into(), vec![[9; 3]; 4]), ("b".into(), vec![[9; 3]; 2])]);
+            Test { id: "a".into(), how, until: Instant::now() }.show(ms, &mut out);
+            (out["a"].iter().map(|c| c[0]).collect::<Vec<_>>(), out["b"][0][0])
+        };
+        assert_eq!(lit(Try::One(2), 0), (vec![0, 0, 255, 0], 0));
+        assert_eq!(lit(Try::Blink, 100), (vec![255; 4], 0));
+        assert_eq!(lit(Try::Blink, 600), (vec![0; 4], 0));
+        assert_eq!(lit(Try::Round, 500), (vec![0, 255, 0, 0], 9));
+        let mut out = Colors::from([("b".into(), vec![[9; 3]; 2])]);
+        Test { id: "gone".into(), how: Try::Blink, until: Instant::now() }.show(0, &mut out);
+        assert_eq!(out["b"], [[9; 3]; 2]);
+    }
+
+    #[test]
     fn idle_color_follows_the_pick() {
         assert_eq!(idle_color(&json!({"a": {"color": "#ff0000", "brightness": 50}}), "a"), [128, 0, 0]);
         assert_eq!(idle_color(&json!({"a": {"on": false}}), "a"), [0; 3]);
+        let l = PcLight { id: "a".into(), name: "a".into(), device: 0, zone: 0, grid: None, leds: 4, header: true };
+        let mut v = json!({"a": {"color": "#ff0000", "brightness": 50, "painted": true, "px": ["#ffffff", "#0000ff"]}});
+        assert_eq!(idle_colors(&v, &l), [[128; 3], [128; 3], [0, 0, 128], [0, 0, 128]]);
+        v["a"]["painted"] = json!(false);
+        assert_eq!(idle_colors(&v, &l), [[128, 0, 0]; 4]);
     }
 }

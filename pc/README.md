@@ -1,7 +1,8 @@
 # Showstopper on the PC
 
 A tray app that runs this PC's lights: shows made here, house shows that include the PC, screen-following
-(immersive mode) and music lights. `/setup` is a photo of the desk with the lights on it, `/pc` the modes. It serves the same screens as the house (`web/`) from 127.0.0.1:8377.
+(immersive mode) and music lights. `/setup` is a photo of the desk with the lights on it, `/pc` the modes,
+`/devices` an editor for each device's single lights, and `/find` blinks lights to see where they are. It serves the same screens as the house (`web/`) from 127.0.0.1:8377.
 
 ## Build
 

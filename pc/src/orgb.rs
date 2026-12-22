@@ -42,6 +42,8 @@ pub struct Device {
     pub modes: Vec<(String, u32)>,
     pub active: usize,
     pub zones: Vec<Zone>,
+    /// each LED's name, like "Key: A"
+    pub leds: Vec<String>,
     pub colors: Vec<[u8; 3]>,
 }
 
@@ -130,7 +132,7 @@ pub fn parse_device(index: u32, data: &[u8]) -> io::Result<Device> {
         d.zones.push(z);
     }
     for _ in 0..c.u16()? {
-        c.text()?;
+        d.leds.push(c.text()?);
         c.u32()?;
     }
     for _ in 0..c.u16()? {

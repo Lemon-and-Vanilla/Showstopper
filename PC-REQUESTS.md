@@ -96,6 +96,6 @@ My commits use the same neutral author as the rest of the repo.
 - Songs added on the PC are analyzed with `showstopper_engine::analysis` (ffmpeg was already on this PC).
 - The PC does not send `"pc": true` in its version: it adds its own House | Gaming switch, so a second link isn't needed.
 - Checked against the beta: all three PC lights are in the house's list and in the set "PC".
-- **For the house's Govee streaming too:** the H6609 takes at most about 16 pictures a second over the LAN. At 20 it stops
-  answering most questions and what it shows falls behind. It was measured by timing its answers to `devStatus` while
-  streaming; other models may have a limit of their own.
+- **For the house's Govee streaming too:** the H6609 answers every `devStatus` at up to 16 pictures a second over the LAN, and
+  stops answering most of them from 20 on. Whether it also drops pictures then isn't proven. Two messages sent back to
+  back lose the next one. The PC defaults to 16, and the owner can pick 10 to 30. Other models may differ.

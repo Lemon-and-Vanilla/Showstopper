@@ -138,6 +138,27 @@ pub fn around(i: usize, n: usize, wide: f64) -> (f64, f64) {
     }
 }
 
+/// Where a light's bulbs are on the light itself: across and down, 0 to 1 each
+pub fn spots(l: &PcLight) -> Vec<(f64, f64)> {
+    let n = bulbs(l);
+    let part = |i: usize, of: usize| (i as f64 + 0.5) / of as f64;
+    (0..n).map(|i| match l.shape() {
+        Shape::Grid(h, w) => (part(i % w, w), part(i / w, h)),
+        Shape::Ring => {
+            let (sin, cos) = (i as f64 / n as f64 * 2.0 * PI).sin_cos();
+            (0.5 + sin / 2.0, 0.5 - cos / 2.0)
+        }
+        Shape::Loop => around(i, n, 16.0 / 9.0),
+        Shape::Strip => (part(i, n), 0.5),
+    }).collect()
+}
+
+/// A round light's colors in the order its LEDs are wired: `turn` LEDs further along, and the other way round if `flip`
+pub fn wired(colors: &[[u8; 3]], turn: usize, flip: bool) -> Vec<[u8; 3]> {
+    let n = colors.len();
+    (0..n).map(|i| colors[if flip { (n - i + turn) % n } else { (i + turn) % n }]).collect()
+}
+
 /// The path of a light's bulbs from the few points it is dragged by on the photo: a keyboard's four corners (top left,
 /// top right, bottom left, bottom right), a ring's box (two corners), or a strip's own corners in wire order
 pub fn trace(l: &PcLight, handles: &[[f64; 2]]) -> Option<(Vec<[f64; 2]>, Option<Vec<usize>>)> {
@@ -290,6 +311,15 @@ mod tests {
         for (p, q) in pos.iter().zip(f["points"].as_array().unwrap()) {
             assert!((p.0 - q[0].as_f64().unwrap()).abs() < 1e-6 && (p.1 - q[1].as_f64().unwrap()).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn a_ring_can_be_turned_and_flipped_to_match_how_it_is_wired() {
+        let c = [[1; 3], [2; 3], [3; 3], [4; 3]];
+        assert_eq!(wired(&c, 0, false), c);
+        assert_eq!(wired(&c, 1, false), [[2; 3], [3; 3], [4; 3], [1; 3]]);
+        assert_eq!(wired(&c, 0, true), [[1; 3], [4; 3], [3; 3], [2; 3]]);
+        assert_eq!(wired(&[], 3, true), Vec::<[u8; 3]>::new());
     }
 
     #[test]

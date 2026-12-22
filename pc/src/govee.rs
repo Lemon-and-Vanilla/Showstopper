@@ -16,9 +16,12 @@ pub const LIGHT: &str = "pc-backlight";
 /// (model, zones) of the monitor strips it may drive. The zones run clockwise from the bottom left, seen from the front.
 const MODELS: [(&str, usize); 1] = [("H6609", 10)];
 const LISTEN: u16 = 4002;
-/// The shortest time between two pictures. Measured on the H6609: 16 a second all arrive; at 20 it drops most of what
-/// it's sent and shows the rest late.
-const GAP: Duration = Duration::from_millis(62);
+/// Zones the owner may choose between: people who drive this strip disagree about how many it has. More can blank it.
+pub const ZONES: [usize; 2] = [10, 20];
+/// Pictures a second until the owner picks another speed. Measured on the H6609: at 16 it answers every question put to
+/// it; from 20 on it misses most of them. Whether it also misses pictures can only be seen, not measured.
+pub const FPS: u64 = 16;
+pub const FPS_RANGE: std::ops::RangeInclusive<u64> = 10..=30;
 /// Set when the program is closing: the strip is handed back
 pub static QUIT: AtomicBool = AtomicBool::new(false);
 pub static DONE: AtomicBool = AtomicBool::new(true);
@@ -137,8 +140,18 @@ fn find() -> Option<(Strip, usize)> {
     None
 }
 
+/// The pictures since the last one sent, as one: movement stays smooth at the few pictures a second the strip takes
+fn blend(pictures: &[Vec<[u8; 3]>]) -> Vec<[u8; 3]> {
+    let Some(last) = pictures.last() else { return vec![] };
+    let alike: Vec<_> = pictures.iter().filter(|p| p.len() == last.len()).collect();
+    let mean = |i: usize, c: usize| (alike.iter().map(|p| p[i][c] as usize).sum::<usize>() / alike.len()) as u8;
+    (0..last.len()).map(|i| [0, 1, 2].map(|c| mean(i, c))).collect()
+}
+
 /// Stream what the light shows until the strip stops answering or the program closes
-fn drive(app: &App, strip: &Strip, zones: usize) -> io::Result<()> {
+fn drive(app: &App, strip: &Strip, model: usize) -> io::Result<()> {
+    let chosen = lock(&app.store).data["settings"]["zones"][LIGHT].as_u64().map(|z| z as usize);
+    let mut zones = chosen.filter(|z| ZONES.contains(z)).unwrap_or(model);
     let gone = || io::Error::new(io::ErrorKind::TimedOut, "the strip stopped answering");
     let pause = || std::thread::sleep(Duration::from_millis(150)); // back-to-back commands can be dropped
     let before = strip.status().ok_or_else(gone)?;
@@ -174,21 +187,38 @@ fn drive(app: &App, strip: &Strip, zones: usize) -> io::Result<()> {
     drop(store);
     DONE.store(false, Ordering::Relaxed);
     let (mut sent, mut sent_at) = (vec![], Instant::now());
+    // what it should show now, and every picture since the last one sent
+    let (mut now, mut fresh): (Vec<[u8; 3]>, Vec<Vec<[u8; 3]>>) = (vec![], vec![]);
     let (mut asked, mut heard, mut turn) = (Instant::now(), Instant::now(), 0);
     while !QUIT.load(Ordering::Relaxed) {
         let shown = lock(&app.state).now.get(LIGHT).cloned().unwrap_or_default();
+        if shown != now {
+            fresh.push(shown.clone());
+            now = shown;
+        }
+        let light = lock(&app.state).lights.iter().find(|l| l.id == LIGHT).cloned();
+        let gap = {
+            let fps = lock(&app.store).data["idle"][LIGHT]["fps"].as_u64().filter(|f| FPS_RANGE.contains(f)).unwrap_or(FPS);
+            Duration::from_millis(1000 / fps)
+        };
+        if let Some(l) = &light {
+            zones = l.leds;
+        }
+        let shown = light.map_or(vec![], |l| app.wired(&l, &if fresh.is_empty() { now.clone() } else { blend(&fresh) }));
         // a layout that gives it another number of bulbs is stretched over its zones
         let colors: Vec<[u8; 3]> = (0..zones).filter_map(|i| shown.get(i * shown.len() / zones).copied()).collect();
-        let wait = if colors == sent { Duration::from_secs(2) } else { GAP };
+        let wait = if colors == sent { Duration::from_secs(2) } else { gap };
         if colors.len() == zones && (sent.is_empty() || sent_at.elapsed() >= wait) {
             strip.raw(&frame(&colors))?;
             (sent, sent_at) = (colors, Instant::now());
+            fresh.clear();
         }
-        // one question at a time, so that they don't hold up the colors
-        if asked.elapsed() > Duration::from_secs(2) {
-            match turn % 3 {
+        // it takes one message at a time, so a question costs it a picture: fewer of them while colors move
+        let quiet = sent_at.elapsed() > gap;
+        if asked.elapsed() > Duration::from_secs(if quiet { 2 } else { 6 }) && sent_at.elapsed() > gap / 2 {
+            match turn % 4 {
                 0 => strip.send("status", json!({}))?, // is it still taking the stream?
-                1 => strip.send("devStatus", json!({}))?,
+                2 => strip.send("devStatus", json!({}))?,
                 _ => scan(&strip.s)?,
             }
             (asked, turn) = (Instant::now(), turn + 1);
@@ -196,7 +226,7 @@ fn drive(app: &App, strip: &Strip, zones: usize) -> io::Result<()> {
         while let Some((cmd, data)) = strip.answer() {
             if cmd == "scan" {
                 // its address can pass to another light, one of the house's: only the right model keeps this going
-                if ours(&json!({"msg": {"cmd": cmd, "data": data}})) != Some(zones) {
+                if ours(&json!({"msg": {"cmd": cmd, "data": data}})) != Some(model) {
                     return Err(gone());
                 }
                 heard = Instant::now();
@@ -285,8 +315,8 @@ mod tests {
         let a = app.clone();
         let painter = std::thread::spawn(move || {
             while begun.elapsed() < Duration::from_secs(3) {
-                let ms = begun.elapsed().as_millis() as u16;
-                lock(&a.state).now.insert(LIGHT.into(), vec![[(ms >> 8) as u8, ms as u8, 0]; 10]);
+                let ms = begun.elapsed().as_millis();
+                lock(&a.state).now.insert(LIGHT.into(), vec![[(ms / 12) as u8, 0, 0]; 10]);
                 std::thread::sleep(Duration::from_millis(33));
             }
             QUIT.store(true, Ordering::Relaxed);
@@ -300,16 +330,16 @@ mod tests {
             }
             let p = v["msg"]["data"]["pt"].as_str().map(|p| STANDARD.decode(p).unwrap()).unwrap_or_default();
             if p.get(3) == Some(&0xB0) {
-                got.push((begun.elapsed().as_millis() as u64, (p[6] as u64) << 8 | p[7] as u64));
+                got.push((begun.elapsed().as_millis() as i64, p[6] as i64 * 12));
             }
         }
         painter.join().unwrap();
         driver.join().unwrap().unwrap();
         let _ = std::fs::remove_dir_all(dir);
-        let gaps: Vec<u64> = got.windows(2).map(|w| w[1].0 - w[0].0).collect();
-        let late = got.iter().map(|(at, made)| at - made).sum::<u64>() / got.len() as u64;
+        let gaps: Vec<i64> = got.windows(2).map(|w| w[1].0 - w[0].0).collect();
+        let late = got.iter().map(|(at, made)| at - made).sum::<i64>() / got.len() as i64;
         println!("{} pictures, {late} ms late on average, gaps {gaps:?}", got.len());
         assert!(got.len() > 25 && got.len() <= 3000 / 62 + 1, "{} pictures", got.len());
-        assert!(late < 40, "{late} ms late");
+        assert!(late < 60, "{late} ms late");
     }
 }

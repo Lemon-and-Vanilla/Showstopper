@@ -16,6 +16,9 @@ pub const PORT: u16 = 8377;
 static SCREENS: Dir = include_dir!("$CARGO_MANIFEST_DIR/web-dist");
 const PC_PAGE: &str = include_str!("../ui/pc.html");
 const SETUP_PAGE: &str = include_str!("../ui/setup.html");
+const DEVICES_PAGE: &str = include_str!("../ui/devices.html");
+const FIND_PAGE: &str = include_str!("../ui/find.html");
+const PC_LIGHTS: &str = include_str!("../ui/lights.js");
 const PC_HOOK: &str = include_str!("../ui/hook.js");
 
 pub struct Reply {
@@ -113,6 +116,7 @@ fn control(store: &mut Store, id: &str, cmd: &Value) {
     if let Some([r, g, b]) = color.or_else(|| cmd["kelvin"].as_f64().map(kelvin_rgb)) {
         v["color"] = json!(format!("#{r:02x}{g:02x}{b:02x}"));
         v["on"] = json!(true);
+        v["painted"] = json!(false); // one color again; a design made for it is kept (`px`)
     }
 }
 
@@ -538,6 +542,9 @@ pub fn handle(app: &Arc<App>, method: &str, url: &str, body: &[u8]) -> Reply {
         ["pc"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: PC_PAGE.into() },
         ["setup"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: SETUP_PAGE.into() },
         ["pc", "house"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: house::door(app).into() },
+        ["devices"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: DEVICES_PAGE.into() },
+        ["find"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: FIND_PAGE.into() },
+        ["pc-lights.js"] if method == "GET" => Reply { status: 200, kind: kind_of("x.js"), body: PC_LIGHTS.into() },
         ["pc-hook.js"] if method == "GET" => Reply { status: 200, kind: kind_of("x.js"), body: PC_HOOK.into() },
         _ if method == "GET" => {
             let name = if parts.is_empty() { "index.html".to_string() } else { parts.join("/") };

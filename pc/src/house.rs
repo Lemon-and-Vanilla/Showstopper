@@ -1,7 +1,7 @@
 //! The link to the home server (docs/PC-LINK.md): the PC always asks, the server never connects in. Also the PC
 //! program's own settings addresses (/api/pc/...).
 use crate::lights;
-use crate::player::{lock, rgb, App, Play};
+use crate::player::{lock, rgb, App, Play, Test, Try};
 use crate::store::{now_ms, Store};
 use crate::web::{self, Reply};
 use serde_json::{json, Map, Value};
@@ -105,7 +105,8 @@ fn follow(app: &App, base: &str) -> Option<()> {
     let mut shown: Option<(String, u64)> = None;
     while since.elapsed() < Duration::from_secs(240) {
         // new settings, or lights that appeared since the hello: start over
-        if server(&lock(&app.store)).as_deref() != Some(base) || light_ids(app) != ids {
+        let now = server(&lock(&app.store));
+        if now.as_deref() != Some(base) || light_ids(app) != ids {
             return Some(());
         }
         let answer = post(base, "/api/pc/next", &json!({"name": NAME, "state": state}), 30).ok()?;
@@ -174,10 +175,17 @@ fn settings(app: &App) -> Value {
 
 /// Set how many LEDs a header has, and draw its light again in the layout
 fn set_leds(app: &App, id: &str, leds: u64) {
+    let strip = lock(&app.state).lights.iter().find(|l| l.id == id && id == crate::govee::LIGHT).cloned();
+    if strip.is_some() && !crate::govee::ZONES.contains(&(leds as usize)) {
+        return;
+    }
     let counts = lock(&app.store).data["settings"]["zones"].as_object().cloned().unwrap_or_default();
     let header = lights::headers(&lock(&app.state).devices, &counts).into_iter().find(|h| h.0 == id);
-    let Some((_, name, _, max)) = header else { return };
-    let light = lights::PcLight { id: id.into(), name, device: 0, zone: 0, grid: None, leds: (leds as usize).min(max).min(120), header: true };
+    let light = match (strip, header) {
+        (Some(l), _) => lights::PcLight { leds: leds as usize, ..l },
+        (_, Some((_, name, _, max))) => lights::PcLight { id: id.into(), name, device: 0, zone: 0, grid: None, leds: (leds as usize).min(max).min(120), header: true },
+        _ => return,
+    };
     let mut store = lock(&app.store);
     if !store.data["settings"]["zones"].is_object() {
         store.data["settings"]["zones"] = json!(Map::new());
@@ -203,6 +211,7 @@ fn set_leds(app: &App, id: &str, leds: u64) {
     let _ = store.save();
     drop(store);
     let mut st = lock(&app.state);
+    st.lights.iter_mut().filter(|l| l.id == id && l.device == lights::OFF_BOARD).for_each(|l| l.leds = light.leds);
     if light.leds == 0 {
         st.lights.retain(|l| l.id != id); // now, not at the next look: a page asking meanwhile would place it again
     }
@@ -253,15 +262,18 @@ fn copy_show(app: &App, base: &str, id: &str) -> Option<()> {
     store.save().ok()
 }
 
-fn drawn(l: &lights::PcLight, f: &Value) -> Value {
-    let bulbs: Vec<[f64; 2]> = showstopper_engine::geom::fixture_bulbs(f).map(|(p, _)| p.iter().map(|b| [b.0, b.1]).collect()).unwrap_or_default();
-    let shape = match l.shape() {
+fn shape_name(l: &lights::PcLight) -> &'static str {
+    match l.shape() {
         lights::Shape::Grid(..) => "grid",
         lights::Shape::Ring => "ring",
         lights::Shape::Loop => "loop",
         lights::Shape::Strip => "strip",
-    };
-    json!({"id": f["id"], "light": l.id, "name": l.name, "shape": shape, "handles": lights::handles(l, f), "bulbs": bulbs})
+    }
+}
+
+fn drawn(l: &lights::PcLight, f: &Value) -> Value {
+    let bulbs: Vec<[f64; 2]> = showstopper_engine::geom::fixture_bulbs(f).map(|(p, _)| p.iter().map(|b| [b.0, b.1]).collect()).unwrap_or_default();
+    json!({"id": f["id"], "light": l.id, "name": l.name, "shape": shape_name(l), "handles": lights::handles(l, f), "bulbs": bulbs})
 }
 
 /// The photo page: the photo, and where every PC light is on it
@@ -276,6 +288,100 @@ fn setup(app: &App) -> Value {
         .filter_map(|f| Some(drawn(all.iter().find(|l| f["deviceId"] == l.id.as_str())?, f)))
         .collect();
     json!({"photo": layout["background"], "lights": on_it})
+}
+
+/// The device pages: every light, how its bulbs lie, and the owner's design for it
+fn devices(app: &App) -> Value {
+    let (all, boards) = {
+        let st = lock(&app.state);
+        (st.lights.iter().map(|l| (l.clone(), st.online(l))).collect::<Vec<_>>(), st.devices.clone())
+    };
+    {
+        let new: Vec<_> = all.iter().map(|a| a.0.clone()).collect();
+        let mut store = lock(&app.store);
+        if web::place_new(&mut store, &new) {
+            let _ = store.save();
+        }
+    }
+    let testing = lock(&app.state).test.as_ref().filter(|t| t.until > std::time::Instant::now()).map(|t| {
+        let how = match t.how {
+            Try::Round => json!("round"),
+            Try::Blink => json!("blink"),
+            Try::One(i) => json!(i),
+        };
+        json!({"id": t.id, "how": how})
+    });
+    let store = lock(&app.store);
+    let list: Vec<Value> = all.iter().map(|(l, online)| {
+        let v = &store.data["idle"][&l.id];
+        let one = v["color"].as_str().unwrap_or("#ff8c32");
+        let (n, design) = (lights::bulbs(l), v["px"].as_array().filter(|p| !p.is_empty()));
+        let px = design.filter(|_| v["painted"] == true).map_or(vec![json!(one); n], |p| (0..n).map(|i| p[i * p.len() / n].clone()).collect());
+        // a keyboard's keys by name, one for each place in its grid
+        let keys = boards.iter().find(|d| d.index == l.device).and_then(|d| {
+            let start: usize = d.zones[..l.zone.min(d.zones.len())].iter().map(|z| z.count).sum();
+            let cells = &d.zones.get(l.zone)?.matrix.as_ref()?.2;
+            Some(cells.iter().map(|c| d.leds.get(start.checked_add(*c as usize)?).map(|k| k.trim_start_matches("Key: ").to_string())).collect::<Vec<_>>())
+        });
+        let strip = l.id == crate::govee::LIGHT;
+        json!({"fps": strip.then(|| v["fps"].as_u64().unwrap_or(crate::govee::FPS)), "zones": strip.then_some(crate::govee::ZONES),
+               "header": l.header, "leds": l.leds, "id": l.id, "name": l.name, "shape": shape_name(l), "grid": l.grid, "keys": keys, "px": px, "online": online,
+               "painted": v["painted"] == true, "design": design.is_some(), "on": v["on"] != false,
+               "brightness": v["brightness"].as_f64().unwrap_or(60.0), "turn": v["turn"].as_u64().unwrap_or(0), "flip": v["flip"] == true,
+               "music": v["music"].as_str().unwrap_or(crate::music::usual_look(l)), "rainbow": v["rainbow"] == true})
+    }).collect();
+    json!({"test": testing, "lights": list, "mode": store.data["settings"]["mode"].as_str().unwrap_or("off")})
+}
+
+/// Keep part of what a light shows: its design (`px`), its wiring (`turn`, `flip`), or how it follows music
+fn dress(app: &App, body: &Value) -> Reply {
+    let id = body["id"].as_str().unwrap_or("");
+    let Some(l) = lock(&app.state).lights.iter().find(|l| l.id == id).cloned() else { return reply(404, json!({"error": "That light isn't connected."})) };
+    let n = lights::bulbs(&l);
+    if !body["test"].is_null() {
+        let how = match (&body["test"], body["test"].as_u64()) {
+            (_, Some(i)) if (i as usize) < n => Some(Try::One(i as usize)),
+            (Value::String(s), _) if s == "round" => Some(Try::Round),
+            (Value::String(s), _) if s == "blink" => Some(Try::Blink),
+            _ => None,
+        };
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60); // a forgotten one ends by itself
+        lock(&app.state).test = how.map(|how| Test { id: l.id.clone(), how, until });
+    }
+    let mut keep = serde_json::Map::new();
+    if let Some(px) = body["px"].as_array() {
+        if px.len() != n || !px.iter().all(|c| c.as_str().is_some_and(|c| c.len() == 7 && c.starts_with('#') && rgb(c).is_some())) {
+            return reply(400, json!({"error": "That design doesn't fit this light."}));
+        }
+        keep.insert("px".into(), body["px"].clone());
+        keep.insert("painted".into(), json!(true));
+    }
+    for (key, fits) in [("painted", body["painted"].is_boolean()), ("flip", body["flip"].is_boolean()), ("rainbow", body["rainbow"].is_boolean()),
+                        ("fps", id == crate::govee::LIGHT && body["fps"].as_u64().is_some_and(|f| crate::govee::FPS_RANGE.contains(&f))),
+                        ("turn", body["turn"].as_u64().is_some_and(|t| (t as usize) < n)),
+                        ("music", body["music"].as_str().is_some_and(|m| crate::music::LOOKS.contains(&m)))] {
+        if fits {
+            keep.insert(key.into(), body[key].clone());
+        } else if !body[key].is_null() {
+            return reply(400, json!({"error": "That can't be set on this light."}));
+        }
+    }
+    {
+        let mut store = lock(&app.store);
+        if !store.data["idle"].is_object() {
+            store.data["idle"] = json!({});
+        }
+        if !store.data["idle"][id].is_object() {
+            store.data["idle"][id] = json!({});
+        }
+        for (k, v) in keep {
+            store.data["idle"][id][k] = v;
+        }
+        if store.save().is_err() {
+            return reply(500, json!({"error": "Couldn't save on this PC."}));
+        }
+    }
+    reply(200, devices(app))
 }
 
 /// Move a light on the photo; only drawn, not kept, until "save" is sent with it
@@ -344,6 +450,8 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
             None => reply(400, json!({"error": "That isn't a color."})),
         },
         ("GET", ["setup"]) => reply(200, setup(app)),
+        ("GET", ["devices"]) => reply(200, devices(app)),
+        ("POST", ["devices"]) => dress(app, body),
         ("POST", ["place"]) => place(app, body),
         ("GET", ["house", "shows"]) => match base.and_then(|b| get(&b, "/api/shows")) {
             Some(list) => reply(200, list),
