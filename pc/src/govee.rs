@@ -52,7 +52,13 @@ struct Strip {
     to: SocketAddr,
     /// its own number, the same whatever its address
     id: String,
+    /// where a scan is sent: to every light at home
+    all: SocketAddr,
+    /// how long it may leave scans unanswered before it counts as gone
+    patience: Duration,
 }
+
+const EVERYONE: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(239, 255, 255, 250), 4001));
 
 fn number(data: &Value) -> &str {
     data["device"].as_str().unwrap_or("")
@@ -121,15 +127,15 @@ fn ours(reply: &Value) -> Option<usize> {
     MODELS.iter().find(|m| m.0 == sku).map(|m| m.1)
 }
 
-fn scan(s: &UdpSocket) -> io::Result<()> {
+fn scan(s: &UdpSocket, to: SocketAddr) -> io::Result<()> {
     let ask = json!({"msg": {"cmd": "scan", "data": {"account_topic": "reserve"}}}).to_string();
-    s.send_to(ask.as_bytes(), "239.255.255.250:4001").map(|_| ())
+    s.send_to(ask.as_bytes(), to).map(|_| ())
 }
 
 fn find() -> Option<(Strip, usize)> {
     let sockets: Vec<UdpSocket> = networks().into_iter().filter_map(|ip| socket(ip).ok()).collect();
     for s in &sockets {
-        let _ = scan(s);
+        let _ = scan(s, EVERYONE);
     }
     let until = Instant::now() + Duration::from_secs(2);
     while Instant::now() < until {
@@ -138,7 +144,7 @@ fn find() -> Option<(Strip, usize)> {
             while let Ok((n, from)) = s.recv_from(&mut buf) {
                 let Ok(reply) = serde_json::from_slice::<Value>(&buf[..n]) else { continue };
                 if let (Some(zones), Ok(s)) = (ours(&reply), s.try_clone()) {
-                    return Some((Strip { s, to: SocketAddr::new(from.ip(), 4003), id: number(&reply["msg"]["data"]).into() }, zones));
+                    return Some((Strip { s, to: SocketAddr::new(from.ip(), 4003), id: number(&reply["msg"]["data"]).into(), all: EVERYONE, patience: Duration::from_secs(30) }, zones));
                 }
             }
         }
@@ -203,6 +209,7 @@ fn drive(app: &App, strip: &Strip, model: usize) -> io::Result<()> {
     let (mut now, mut fresh): (Vec<[u8; 3]>, Vec<Vec<[u8; 3]>>) = (vec![], vec![]);
     let (mut asked, mut heard, mut turn) = (Instant::now(), Instant::now(), 0);
     let mut lost = false; // it stopped taking the stream
+    let mut hush: Option<Instant> = None; // no pictures since then, so that it can hear a question
     while !QUIT.load(Ordering::Relaxed) {
         let shown = lock(&app.state).now.get(LIGHT).cloned().unwrap_or_default();
         if shown != now {
@@ -221,7 +228,7 @@ fn drive(app: &App, strip: &Strip, model: usize) -> io::Result<()> {
         // a layout that gives it another number of bulbs is stretched over its zones
         let colors: Vec<[u8; 3]> = (0..zones).filter_map(|i| shown.get(i * shown.len() / zones).copied()).collect();
         let wait = if colors == sent { Duration::from_secs(2) } else { gap };
-        if !lost && colors.len() == zones && (sent.is_empty() || sent_at.elapsed() >= wait) {
+        if !lost && hush.is_none() && colors.len() == zones && (sent.is_empty() || sent_at.elapsed() >= wait) {
             strip.raw(&frame(&colors))?;
             (sent, sent_at) = (colors, Instant::now());
             fresh.clear();
@@ -229,13 +236,23 @@ fn drive(app: &App, strip: &Strip, model: usize) -> io::Result<()> {
         // it takes one message at a time, so a question costs it a picture: fewer of them while colors move
         let quiet = sent_at.elapsed() > gap;
         if lost && asked.elapsed() > Duration::from_secs(1) {
-            scan(&strip.s)?; // nothing else goes there until it says who it is
+            scan(&strip.s, strip.all)?; // nothing else goes there until it says who it is
             asked = Instant::now();
+        } else if let Some(since) = hush {
+            // many pictures a second drown a question: it is asked once the last of them is dealt with
+            if asked < since && since.elapsed() > Duration::from_millis(120) {
+                scan(&strip.s, strip.all)?;
+                asked = Instant::now();
+            } else if since.elapsed() > Duration::from_millis(500) {
+                hush = None; // no answer: the pictures go on, and it is asked again a little later
+            }
+        } else if !lost && heard.elapsed() > strip.patience / 2 && asked.elapsed() > strip.patience / 10 {
+            hush = Some(Instant::now());
         } else if !lost && asked.elapsed() > Duration::from_secs(if quiet { 2 } else { 6 }) && sent_at.elapsed() > gap / 2 {
             match turn % 4 {
                 0 => strip.send("status", json!({}))?, // is it still taking the stream?
                 2 => strip.send("devStatus", json!({}))?,
-                _ => scan(&strip.s)?,
+                _ => scan(&strip.s, strip.all)?,
             }
             (asked, turn) = (Instant::now(), turn + 1);
         }
@@ -245,7 +262,7 @@ fn drive(app: &App, strip: &Strip, model: usize) -> io::Result<()> {
                 if number(&data) != strip.id || ours(&json!({"msg": {"cmd": cmd, "data": data}})) != Some(model) {
                     return Err(gone());
                 }
-                heard = Instant::now();
+                (heard, hush) = (Instant::now(), None);
                 if std::mem::take(&mut lost) {
                     start()?;
                     sent.clear();
@@ -257,10 +274,10 @@ fn drive(app: &App, strip: &Strip, model: usize) -> io::Result<()> {
             let off = cmd == "devStatus" && data["onOff"] == 0;
             if (off || (cmd == "status" && armed == Some(false))) && !lost {
                 lost = true;
-                scan(&strip.s)?;
+                scan(&strip.s, strip.all)?;
             }
         }
-        if heard.elapsed() > Duration::from_secs(30) {
+        if heard.elapsed() > strip.patience {
             return Err(gone());
         }
         std::thread::sleep(Duration::from_millis(4)); // short: a new color goes out as soon as there is one
@@ -288,11 +305,14 @@ pub fn run(app: Arc<App>) {
         while !QUIT.load(Ordering::Relaxed) {
             if let Some((strip, zones)) = find() {
                 log::note("backlight", "Connected.");
-                if drive(&app, &strip, zones).is_err() {
-                    log::note("backlight", "It stopped answering.");
-                }
+                let ended = drive(&app, &strip, zones);
                 lock(&app.state).backlight = false;
                 DONE.store(true, Ordering::Relaxed);
+                if ended.is_err() {
+                    log::note("backlight", "It stopped answering.");
+                    std::thread::sleep(Duration::from_secs(1));
+                    continue; // it may only have been a moment: look again at once
+                }
             }
             std::thread::sleep(Duration::from_secs(8));
         }
@@ -333,11 +353,12 @@ mod tests {
     #[test]
     fn the_strip_gets_fresh_colors_at_a_pace_it_can_take() {
         another_light_at_its_address_is_left_alone(); // one after the other: they share QUIT
+        a_strip_too_busy_to_answer_is_not_given_up();
         let far = UdpSocket::bind("127.0.0.1:0").unwrap();
         let near = UdpSocket::bind("127.0.0.1:0").unwrap();
         near.set_nonblocking(true).unwrap();
         far.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
-        let strip = Strip { s: near, to: far.local_addr().unwrap(), id: String::new() };
+        let strip = Strip { s: near, to: far.local_addr().unwrap(), id: String::new(), all: EVERYONE, patience: Duration::from_secs(30) };
         let dir = std::env::temp_dir().join(format!("showstopper-strip-{}", std::process::id()));
         let app = Arc::new(App { store: std::sync::Mutex::new(crate::store::Store::open(dir.clone()).unwrap()), state: Default::default(), show_window: Default::default(), menu: Default::default() });
         let a = app.clone();
@@ -374,6 +395,45 @@ mod tests {
         assert!(late < 60, "{late} ms late");
     }
 
+    /// At 30 pictures a second the strip misses every question that comes close to one, but it is still there
+    fn a_strip_too_busy_to_answer_is_not_given_up() {
+        let far = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let near = UdpSocket::bind("127.0.0.1:0").unwrap();
+        near.set_nonblocking(true).unwrap();
+        far.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+        let to = far.local_addr().unwrap();
+        let strip = Strip { s: near, to, id: "ours".into(), all: to, patience: Duration::from_secs(3) };
+        let dir = std::env::temp_dir().join(format!("showstopper-strip-busy-{}", std::process::id()));
+        let app = Arc::new(App { store: std::sync::Mutex::new(crate::store::Store::open(dir.clone()).unwrap()), state: Default::default(), show_window: Default::default(), menu: Default::default() });
+        lock(&app.store).data["idle"][LIGHT] = json!({"on": true, "fps": 30});
+        let a = app.clone();
+        let driver = std::thread::spawn(move || drive(&a, &strip, 10));
+        let (begun, mut buf, mut pictures, mut last, mut longest) = (Instant::now(), [0; 2048], 0, Instant::now(), Duration::ZERO);
+        while begun.elapsed() < Duration::from_secs(8) && !driver.is_finished() {
+            let ms = begun.elapsed().as_millis();
+            lock(&app.state).now.insert(LIGHT.into(), vec![[(ms / 12) as u8, 0, 0]; 10]);
+            let Ok((n, from)) = far.recv_from(&mut buf) else { continue };
+            let v: Value = serde_json::from_slice(&buf[..n]).unwrap();
+            let say = |cmd: &str, data: Value| { far.send_to(json!({"msg": {"cmd": cmd, "data": data}}).to_string().as_bytes(), from).unwrap(); };
+            match v["msg"]["cmd"].as_str().unwrap() {
+                "devStatus" if pictures == 0 => say("devStatus", json!({"onOff": 1, "brightness": 100})),
+                "scan" if last.elapsed() > Duration::from_millis(100) => say("scan", json!({"sku": "H6609", "device": "ours"})),
+                "razer" => {
+                    if pictures > 0 { longest = longest.max(last.elapsed()); }
+                    (pictures, last) = (pictures + 1, Instant::now());
+                }
+                _ => {}
+            }
+        }
+        assert!(!driver.is_finished(), "it was given up after {:?}", begun.elapsed());
+        QUIT.store(true, Ordering::Relaxed);
+        driver.join().unwrap().unwrap();
+        QUIT.store(false, Ordering::Relaxed);
+        let _ = std::fs::remove_dir_all(dir);
+        println!("{pictures} pictures, the longest pause {longest:?}");
+        assert!(pictures > 150 && longest < Duration::from_millis(400), "{pictures} pictures, the longest pause {longest:?}");
+    }
+
     fn another_light_at_its_address_is_left_alone() {
         let far = UdpSocket::bind("127.0.0.1:0").unwrap();
         far.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
@@ -383,7 +443,7 @@ mod tests {
         let round = |bright: u64, said: &[Value], quit: bool| {
             let near = UdpSocket::bind("127.0.0.1:0").unwrap();
             near.set_nonblocking(true).unwrap();
-            let strip = Strip { s: near, to: far.local_addr().unwrap(), id: "ours".into() };
+            let strip = Strip { s: near, to: far.local_addr().unwrap(), id: "ours".into(), all: EVERYONE, patience: Duration::from_secs(30) };
             let a = app.clone();
             let driver = std::thread::spawn(move || drive(&a, &strip, 10).is_ok());
             let (begun, mut buf, mut told, mut after, mut to) = (Instant::now(), [0; 2048], false, vec![], None);
