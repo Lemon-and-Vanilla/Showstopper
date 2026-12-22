@@ -43,7 +43,7 @@ version keeps running the house until the beta is ready to replace it.
 - **A fresh look is welcome.** It must work on a phone, an iPad and a PC.
 - **A report after each stage**, in plain words.
 - The name stays **Showstopper**.
-- Not for sale. It may go on GitHub for friends someday, so personal data and keys stay out of the code.
+- Not for sale. The desktop version is on GitHub, in public (section 7), so personal data and keys stay out of the code.
 
 ## 3. How it fits together
 
@@ -99,6 +99,19 @@ the owner's OK. **Server** means this agent, **PC** means the Windows agent, and
 | 10 | **Fresh look and Simple mode.** For phone, iPad and PC; phones and tablets start in Simple. | Server (shared screens) | The owner likes it on all three. |
 | 11 | **Switch-over.** The beta takes :8080 (so Home Assistant needs no change) and runs the schedule, and the old version retires. | Server; with the owner's OK | A full night of the schedule runs on the new version, with the old one kept ready to switch back to. |
 
+**Where it stands (2026-12-21, evening):**
+
+| Stage | State |
+|---|---|
+| 0–4 | Done. The owner accepted stage 4 without an outdoor check of the Tuya lights and the cloud-only Govee lights. |
+| 5 | Done on the beta, tested side by side with today's version. |
+| 6 | First version built by the Windows agent (branch `windows-agent`). The owner hasn't signed it off yet. |
+| 7 | Keyboard and CPU fan light up. The mouse stays dark (owner's decision). The Nollie, GMMK 3, Model O Eternal and monitor backlight are still to come. |
+| 8 | The server's side is done and the PC connects. Left: the PC sends its drawn lights, then the check at home. |
+| 9 | First version built with stage 6. Not checked by the owner yet. |
+| 10 | The Simple page is on the beta. Waiting for the owner to try it on a phone and an iPad. |
+| 11 | Not started. Today's version (:8080) still runs the house. |
+
 **Rough calendar**. Stages run in parallel where they can:
 - **Week 1 (Dec 21–27):** stages 0, 1, 2.
 - **Week 2 (Dec 28–Jan 3):** stages 3 and 4. The PC side starts stage 6, and stage 7 begins when the Nollie arrives.
@@ -151,11 +164,10 @@ house lights can only be checked in person.
   the PC link and the PC program. The server's own code stays on the server. `tools/export-desktop.sh` copies the
   server's parts over with personal details taken out, and refuses if any are left. Uploads happen only when the
   owner says so.
-- **Who changes what:** the server agent owns the **engine** and the **show format**. The Windows agent uses them and
-  owns the PC program. If the engine needs a change for the PC, it's asked for, not made on the side, so the two never
-  conflict.
-- **First job for the Windows agent** (any time): install OpenRGB and report what it finds: the motherboard, the Apex 7,
-  the Model O, and later the Nollie, the GMMK 3 and the Model O Eternal.
+- **Who changes what:** the Windows agent owns `pc/` and `PC-REQUESTS.md`, on its branch `windows-agent`. The server
+  agent owns everything else: the engine, the show format, the screens (`web/`), the docs and the tools. Its updates go
+  to `main` and overwrite those files. If the PC needs a change there, it's asked for in `PC-REQUESTS.md`, not made on
+  the side, so the two never conflict.
 
 ## 8. Assumptions (all confirmed by the owner, 2026-12-20)
 - **"Music on the PC":** assumed to mean music apps (Spotify, YouTube Music...), not game sound. Windows can listen to

@@ -11,7 +11,8 @@ shared show engine and the PC program. The server's own code lives on the server
 | `docs/PLAN.md` | The plan, in plain words: stages, decisions, rules | The server agent, with the owner |
 | `docs/PC-LINK.md` | How the PC program and the server talk (house shows on the PC, online/offline) | The server agent, agreed by both |
 | `tools/pc_client.py` | A stand-in PC that follows the server's shows and prints them (Python, no installs) | The server agent |
-| `pc/` (to come) | The tray program (Tauri) | The Windows agent |
+| `pc/` | The tray program (Tauri). For now on the branch `windows-agent`, not on `main` | The Windows agent |
+| `PC-REQUESTS.md` | What the PC side found, and what it asks of the server side (same branch) | The Windows agent |
 
 ## Build the engine
 

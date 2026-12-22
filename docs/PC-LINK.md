@@ -1,7 +1,7 @@
 # The PC program and the server (stage 8)
 
 **Status:** built on the beta only (`beta/src/pc.rs`), not live. The Windows agent accepted it on 2026-12-21 and asked
-for `fixtures` in the hello and the whole song analysis; both are in. The owner's OK is still to come. Change
+for `fixtures` in the hello and the whole song analysis; both are in, and the PC program connects to the beta. Left: the check at home. Change
 anything below by asking, the same way as for the engine (docs/PLAN.md section 7).
 
 ## What it has to do (docs/PLAN.md, stage 8)
