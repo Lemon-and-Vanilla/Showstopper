@@ -13,7 +13,7 @@ No engine changes are requested.
 Windows 11 Home (build 26300), Intel i5-13600KF, MSI PRO H610M-G WIFI DDR4 board. OpenRGB was already installed and
 running, apparently as administrator. Its SDK server answers on port 6742, on this PC only (protocol 6).
 
-The list was only read. **No light was changed, so nothing here is proven to light yet.**
+The first pass only read the list. A color test followed (below).
 
 | Device | Found | Zones and LEDs | Has a "Direct" mode (live colors, not saved) |
 |---|---|---|---|
@@ -26,6 +26,13 @@ The list was only read. **No light was changed, so nothing here is proven to lig
 | GMMK 3 | no | | Windows doesn't see it plugged in |
 | Nollie 8 | no | | not arrived |
 | Govee monitor backlight | no | | expected: Govee's LAN API, not tried yet |
+
+### Light test (Direct mode colors only, mouse left out)
+
+- Apex 7: **lit** (all sent red, the owner saw red).
+- Graphics card: sent green; the owner says the card has no lights. Leave it out.
+- Motherboard: sent blue; the owner saw one light on the CPU fan turn blue. Which header drives it, and whether the
+  fan has more lights, is not yet known.
 
 ### Open points
 
