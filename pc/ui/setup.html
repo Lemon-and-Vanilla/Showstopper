@@ -68,6 +68,12 @@ async function api(path, body) {
 const say = (words) => { $("#hint").textContent = words; };
 const fail = (e) => say(e.message);
 
+/** Redrawing swaps the pieces for new ones: the keyboard's place is kept by what the piece is for (data-key) */
+function keepFocus(box, redraw) {
+  const key = box.contains(document.activeElement) && document.activeElement.getAttribute("data-key");
+  redraw();
+  if (key) box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+}
 let lights = [], states = {}, settings = {}, picked = null, moving = false, photo = null;
 const parts = {}; // light on the photo -> its drawn pieces
 
@@ -85,7 +91,8 @@ function gap(l) {
   const d = l.bulbs.slice(1).map((b, i) => Math.hypot(b[0] - l.bulbs[i][0], b[1] - l.bulbs[i][1])).sort((a, b) => a - b);
   return d[d.length >> 1] || 10;
 }
-function draw() {
+const draw = () => keepFocus(svg, redraw);
+function redraw() {
   svg.replaceChildren(el("defs", {},
     el("filter", { id: "soft", x: "-50%", y: "-50%", width: "200%", height: "200%" }, el("feGaussianBlur", { stdDeviation: 5 })),
     el("filter", { id: "wall", x: "-100%", y: "-100%", width: "300%", height: "300%" }, el("feGaussianBlur", { stdDeviation: 26 }))));
@@ -107,6 +114,7 @@ function draw() {
     hit.setAttribute("tabindex", 0);
     hit.setAttribute("role", "button");
     hit.setAttribute("aria-label", l.name);
+    hit.setAttribute("data-key", l.id);
     hit.classList.toggle("on", picked === l.id);
     hit.append(el("title", {}, l.name));
     hit.onclick = () => pick(l.id);
@@ -116,7 +124,7 @@ function draw() {
     if (!moving) { hit.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(l.id); } }; continue; }
     draggable(hit, l, () => true);
     if (picked === l.id) l.handles.forEach(([cx, cy], i) => {
-      const dot = el("circle", { cx, cy, r: 11, class: "dot", tabindex: 0, role: "button", "aria-label": `Corner ${i + 1} of ${l.name}` });
+      const dot = el("circle", { cx, cy, r: 11, class: "dot", tabindex: 0, role: "button", "data-key": `${l.id} ${i}`, "aria-label": `Corner ${i + 1} of ${l.name}` });
       draggable(dot, l, (n) => n === i);
       svg.append(dot);
     });
@@ -126,7 +134,13 @@ function draw() {
 /** Drag (or arrow keys) moves the handles `which` says; the program works out where the bulbs go */
 function draggable(node, l, which) {
   const at = (e) => new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
-  const shift = (from, dx, dy) => from.map((p, i) => which(i) ? [Math.round(p[0] + dx), Math.round(p[1] + dy)] : p);
+  const shift = (from, dx, dy) => {
+    // it stops at the picture's edge, in one piece
+    const mine = from.filter((p, i) => which(i));
+    const stop = (d, axis, max) => Math.max(-Math.min(...mine.map((p) => p[axis])), Math.min(max - Math.max(...mine.map((p) => p[axis])), d));
+    const [x, y] = [stop(dx, 0, 1600), stop(dy, 1, 900)];
+    return from.map((p, i) => which(i) ? [Math.round(p[0] + x), Math.round(p[1] + y)] : p);
+  };
   const send = async (handles, save) => Object.assign(l, await api("pc/place", { id: l.id, handles, save }));
   node.onpointerdown = (e) => {
     e.preventDefault();
@@ -141,6 +155,7 @@ function draggable(node, l, which) {
     };
     const end = (ev) => {
       removeEventListener("pointermove", onMove); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+      if (ev.type === "pointercancel") return load();
       if (!moved) return pick(l.id);
       picked = l.id;
       send(go(ev), true).then(() => { draw(); panel(); }, fail);
@@ -152,8 +167,7 @@ function draggable(node, l, which) {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(l.id); }
     if (!d) return;
     e.preventDefault();
-    const name = node.getAttribute("aria-label");
-    send(shift(l.handles, ...d), true).then(() => { draw(); svg.querySelector(`[aria-label="${name}"]`)?.focus(); }, fail);
+    send(shift(l.handles, ...d), true).then(draw, fail);
   };
 }
 
@@ -172,7 +186,8 @@ function paint() {
 
 function pick(id) { picked = id; draw(); panel(); }
 const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
-function panel() {
+const panel = () => keepFocus($("#panel"), fill);
+function fill() {
   const l = lights.find((x) => x.id === picked), box = $("#panel");
   const ids = l ? [l.light] : lights.map((x) => x.light), st = states[ids[0]];
   if (!st) return box.replaceChildren(html("p", { className: "note", textContent: "No lights found yet. Is OpenRGB running?" }));
@@ -200,6 +215,7 @@ function panel() {
   const busy = { screen: "Immersive mode is on", music: "Music lights are on" }[settings.mode] || (settings.playing && "A show is playing");
   if (busy) extra.push(html("p", { className: "note" }, `${busy}. The color you pick here shows when it's off. `, html("a", { href: "/pc", textContent: "Modes" })));
   if (st.online === false) extra.push(html("p", { className: "note", textContent: "This light isn't answering." }));
+  [power, color, bright, ...swatches].forEach((b, i) => b.setAttribute("data-key", `control ${i}`));
   box.replaceChildren(html("h2", { textContent: l ? l.name : "All lights" }), power,
     html("label", { textContent: "Color" }), html("div", { className: "colors" }, ...swatches, color),
     html("label", { htmlFor: "bright", textContent: "Brightness" }), bright, ...extra,

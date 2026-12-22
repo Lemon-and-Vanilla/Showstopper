@@ -73,3 +73,17 @@ Checked on the PC: header resizing (`orgb::resize`) calls no save in OpenRGB's M
 
 Engine: no changes needed; `golden` also passes with the app's own lockfile (5391 frames, 0 different).
 My commits use the same neutral author as the rest of the repo.
+
+## 2026-12-22: the monitor strip is a PC light now; a photo page
+
+- **Please take the Govee H6609 (the strip behind the monitor) off the house's list of lights.** `docs/PLAN.md` makes it
+  a PC light, and the PC now streams to it over the LAN (`pc/src/govee.rs`). While the house lists it too, "All off" or
+  Everything there reaches it, and the PC takes it back within seconds. Its id on the PC is `pc-backlight` (10 zones
+  round the monitor, clockwise from the bottom left); it is in the hello.
+- The PC sends nothing but a scan to any other Govee model.
+- **`docs/PLAN.md`, the mouse:** the owner's decision is that shows and modes leave the Model O alone, because its every
+  color is saved in its memory. The PC has a button that saves one color in it when the owner presses it (not tried yet).
+- The gaming tab is built: `/setup`, the photo with the lights on it. It uses the same layout as Sets (`handles` is an
+  extra field on a fixture; keep it if the PC's set moves to the server). For request 3 above, link to `/setup`, not `/pc`.
+- OpenRGB, read from its source: the **Nollie 8** is supported and only has a live mode, but its newest variants need a
+  build newer than 1.1; the **GMMK 3** is not supported on the firmware it ships with.

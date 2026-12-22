@@ -198,7 +198,22 @@ pub fn handles(l: &PcLight, fixture: &Value) -> Vec<[f64; 2]> {
             let (l, t, r, b) = (edge(0, f64::min), edge(1, f64::min), edge(0, f64::max), edge(1, f64::max));
             vec![[l, t], [r, t], [l, b], [r, b]]
         }
-        _ => points,
+        Shape::Strip if points.len() >= 2 => points,
+        _ => home(l, 0), // too few points to tell: back where a new one goes
+    }
+}
+
+/// The handles a new light starts with
+fn home(l: &PcLight, slot: usize) -> Vec<[f64; 2]> {
+    let top = 200.0 + (slot % 4) as f64 * 180.0; // within the 900-high picture
+    match l.shape() {
+        Shape::Grid(h, w) => {
+            let (right, low) = (300.0 + (w - 1) as f64 * 24.0, top + (h - 1) as f64 * 24.0);
+            vec![[300.0, top], [right, top], [300.0, low], [right, low]]
+        }
+        Shape::Ring => vec![[1040.0, top], [1160.0, top + 120.0]],
+        Shape::Loop => vec![[300.0, top], [700.0, top], [300.0, top + 170.0], [700.0, top + 170.0]],
+        Shape::Strip => vec![[300.0, top], [700.0, top]],
     }
 }
 
@@ -221,18 +236,8 @@ pub fn put(l: &PcLight, fixture: &mut Value, handles: &[[f64; 2]]) -> bool {
 
 /// The layout fixture a new light starts with, `slot` places along. The engine puts each bulb exactly on a key.
 pub fn fixture(l: &PcLight, slot: usize) -> Value {
-    let top = 200.0 + slot as f64 * 180.0;
     let mut f = json!({"id": l.id, "name": l.name, "deviceId": l.id, "type": "string", "perLight": 1, "size": 7});
-    let start = match l.shape() {
-        Shape::Grid(h, w) => {
-            let (right, low) = (300.0 + (w - 1) as f64 * 24.0, top + (h - 1) as f64 * 24.0);
-            vec![[300.0, top], [right, top], [300.0, low], [right, low]]
-        }
-        Shape::Ring => vec![[1040.0, top], [1160.0, top + 120.0]],
-        Shape::Loop => vec![[300.0, top], [700.0, top], [300.0, top + 170.0], [700.0, top + 170.0]],
-        Shape::Strip => vec![[300.0, top], [700.0, top]],
-    };
-    put(l, &mut f, &start);
+    put(l, &mut f, &home(l, slot));
     f
 }
 
@@ -305,6 +310,8 @@ mod tests {
         let mut f = fixture(&ring, 0);
         assert!(put(&ring, &mut f, &[[10.0, 10.0], [30.0, 50.0]]));
         assert_eq!(handles(&ring, &f), [[10.0, 10.0], [30.0, 50.0]]);
+        assert_eq!(handles(&ring, &json!({"points": []})).len(), 2);
+        assert_eq!(handles(&keyboard(), &json!({"points": [[1, 1]]})).len(), 4);
         let back = PcLight { device: OFF_BOARD, header: false, leds: 10, ..ring.clone() };
         let screen = [[500.0, 200.0], [900.0, 200.0], [500.0, 400.0], [900.0, 400.0]];
         let mut f = fixture(&back, 0);

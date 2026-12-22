@@ -108,11 +108,15 @@ fn ours(reply: &Value) -> Option<usize> {
     MODELS.iter().find(|m| m.0 == sku).map(|m| m.1)
 }
 
+fn scan(s: &UdpSocket) -> io::Result<()> {
+    let ask = json!({"msg": {"cmd": "scan", "data": {"account_topic": "reserve"}}}).to_string();
+    s.send_to(ask.as_bytes(), "239.255.255.250:4001").map(|_| ())
+}
+
 fn find() -> Option<(Strip, usize)> {
-    let scan = json!({"msg": {"cmd": "scan", "data": {"account_topic": "reserve"}}}).to_string();
     let sockets: Vec<UdpSocket> = networks().into_iter().filter_map(|ip| socket(ip).ok()).collect();
     for s in &sockets {
-        let _ = s.send_to(scan.as_bytes(), "239.255.255.250:4001");
+        let _ = scan(s);
     }
     let until = Instant::now() + Duration::from_secs(2);
     while Instant::now() < until {
@@ -170,7 +174,9 @@ fn drive(app: &App, strip: &Strip, zones: usize) -> io::Result<()> {
     let (mut asked, mut heard) = (Instant::now(), Instant::now());
     while !QUIT.load(Ordering::Relaxed) {
         let tick = Instant::now();
-        let colors = lock(&app.state).now.get(LIGHT).cloned().unwrap_or_default();
+        let shown = lock(&app.state).now.get(LIGHT).cloned().unwrap_or_default();
+        // a layout that gives it another number of bulbs is stretched over its zones
+        let colors: Vec<[u8; 3]> = (0..zones).filter_map(|i| shown.get(i * shown.len() / zones).copied()).collect();
         if colors.len() == zones && (colors != sent || sent_at.elapsed() > Duration::from_secs(2)) {
             strip.raw(&frame(&colors))?;
             (sent, sent_at) = (colors, Instant::now());
@@ -178,10 +184,17 @@ fn drive(app: &App, strip: &Strip, zones: usize) -> io::Result<()> {
         if asked.elapsed() > Duration::from_secs(5) {
             strip.send("status", json!({}))?; // is it still taking the stream?
             strip.send("devStatus", json!({}))?;
+            scan(&strip.s)?;
             asked = Instant::now();
         }
         while let Some((cmd, data)) = strip.answer() {
-            heard = Instant::now();
+            if cmd == "scan" {
+                // its address can pass to another light, one of the house's: only the right model keeps this going
+                if ours(&json!({"msg": {"cmd": cmd, "data": data}})) != Some(zones) {
+                    return Err(gone());
+                }
+                heard = Instant::now();
+            }
             // it lost power for a moment, or was switched off elsewhere: Showstopper is in charge of it, so take it back
             let armed = data["pt"].as_str().and_then(|p| STANDARD.decode(p).ok()).filter(|p| p.len() > 4 && p[3] == 0xB2).map(|p| p[4] == 1);
             let off = cmd == "devStatus" && data["onOff"] == 0;
@@ -190,7 +203,7 @@ fn drive(app: &App, strip: &Strip, zones: usize) -> io::Result<()> {
                 sent.clear();
             }
         }
-        if heard.elapsed() > Duration::from_secs(20) {
+        if heard.elapsed() > Duration::from_secs(30) {
             return Err(gone());
         }
         std::thread::sleep(Duration::from_millis(33).saturating_sub(tick.elapsed()));

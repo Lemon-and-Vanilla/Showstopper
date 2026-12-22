@@ -241,7 +241,8 @@ impl App {
                 let st = lock(&self.state);
                 (st.devices.clone(), st.lights.clone())
             };
-            if let Some(color) = lock(&self.state).mouse_color.take() {
+            let mouse = lock(&self.state).mouse_color.take();
+            if let Some(color) = mouse {
                 if let Some(d) = devices.iter().find(|d| d.saving_mouse()) {
                     client.save_mouse_color(d, color)?;
                 }
@@ -270,7 +271,9 @@ impl App {
     pub fn run(self: Arc<Self>) {
         std::thread::spawn(move || loop {
             let _ = self.drive();
-            lock(&self.state).connected = false;
+            let mut st = lock(&self.state);
+            (st.connected, st.mouse_color) = (false, None);
+            drop(st);
             // OpenRGB not up yet, or restarted: lights that don't need it carry on
             for _ in 0..90 {
                 self.tick();

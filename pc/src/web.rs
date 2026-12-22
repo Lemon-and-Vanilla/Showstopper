@@ -252,10 +252,10 @@ pub fn is_media(name: &str) -> bool {
     matches!(name.rsplit('.').next(), Some("jpg" | "png" | "mp3" | "wav" | "ogg" | "m4a"))
 }
 
-fn media(store: &Store, name: &str) -> Reply {
+fn media(dir: &std::path::Path, name: &str) -> Reply {
     let safe = !name.is_empty() && !name.contains("..") && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
     // pictures and sound only: nothing under /media may run as a page of ours
-    match (safe && is_media(name)).then(|| std::fs::read(store.dir.join("media").join(name)).ok()).flatten() {
+    match (safe && is_media(name)).then(|| std::fs::read(dir.join("media").join(name)).ok()).flatten() {
         Some(body) => Reply { status: 200, kind: kind_of(name), body },
         None => fail(404, "No such file."),
     }
@@ -501,7 +501,10 @@ pub fn handle(app: &Arc<App>, method: &str, url: &str, body: &[u8]) -> Reply {
                 stored(&mut lock(&app.store), &lights, &away, method, rest, &body)
             }
         },
-        ["media", name] if method == "GET" => media(&lock(&app.store), name),
+        ["media", name] if method == "GET" => {
+            let dir = lock(&app.store).dir.clone(); // a big song is read without holding up the lights
+            media(&dir, name)
+        }
         ["pc"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: PC_PAGE.into() },
         ["setup"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: SETUP_PAGE.into() },
         ["pc", "house"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: house::door(app).into() },

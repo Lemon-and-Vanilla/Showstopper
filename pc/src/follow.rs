@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use windows_capture::dxgi_duplication_api::DxgiDuplicationApi;
+use windows_capture::dxgi_duplication_api::{DxgiDuplicationApi, DxgiDuplicationFormat};
 use windows_capture::monitor::Monitor;
 
 pub const W: usize = 48;
@@ -70,7 +70,8 @@ pub struct Follow {
 }
 
 fn capture(picture: &Mutex<Picture>, on: &AtomicBool) -> Result<(), Box<dyn std::error::Error>> {
-    let mut dup = DxgiDuplicationApi::new(Monitor::primary()?)?;
+    // plain 8-bit colors, also when the screen is in HDR
+    let mut dup = DxgiDuplicationApi::new_options(Monitor::primary()?, &[DxgiDuplicationFormat::Bgra8])?;
     let mut tight = vec![];
     while on.load(Ordering::Relaxed) {
         let started = Instant::now();

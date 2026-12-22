@@ -143,7 +143,7 @@ pub fn parse_device(index: u32, data: &[u8]) -> io::Result<Device> {
 impl Client {
     pub fn connect() -> io::Result<Client> {
         let addr = SocketAddr::from(([127, 0, 0, 1], 6742));
-        let s = TcpStream::connect_timeout(&addr, Duration::from_secs(2))?;
+        let s = TcpStream::connect_timeout(&addr, Duration::from_millis(200))?;
         s.set_read_timeout(Some(Duration::from_secs(10)))?;
         s.set_write_timeout(Some(Duration::from_secs(5)))?;
         s.set_nodelay(true)?;

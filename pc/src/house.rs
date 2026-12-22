@@ -166,14 +166,20 @@ fn set_leds(app: &App, id: &str, leds: u64) {
         }
     }
     for f in store.data["layout"]["fixtures"].as_array_mut().into_iter().flatten().filter(|f| f["deviceId"] == id && light.leds > 0) {
-        let place = lights::handles(&light, f); // it stays where it was put; only its bulbs change
+        // it stays where it was put (read with the bulbs it had); only its bulbs change
+        let had = f["count"].as_u64().unwrap_or(0) as usize;
+        let place = lights::handles(&lights::PcLight { leds: had, ..light.clone() }, f);
         if !lights::put(&light, f, &place) {
             *f = lights::fixture(&light, 0);
         }
     }
     let _ = store.save();
     drop(store);
-    lock(&app.state).rescan = true;
+    let mut st = lock(&app.state);
+    if light.leds == 0 {
+        st.lights.retain(|l| l.id != id); // now, not at the next look: a page asking meanwhile would place it again
+    }
+    st.rescan = true;
 }
 
 /// Copy one house show, its song and its beats to the PC
@@ -287,8 +293,13 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
                     }
                 }
                 let _ = store.save();
+                let moved = !body["server"].is_null() && server(&store) != base;
                 let mode = store.data["settings"]["mode"].as_str().unwrap_or("off").to_string();
                 drop(store);
+                if moved {
+                    let mut st = lock(&app.state);
+                    (st.server_online, st.house) = (false, None); // not known to answer yet
+                }
                 if body["music_apps"].is_array() && mode == "music" {
                     web::set_mode(app, "music");
                 }
@@ -328,6 +339,17 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fan_keeps_its_size_when_its_count_changes() {
+        let fan = |leds| lights::PcLight { id: "f".into(), name: "f".into(), device: 0, zone: 0, grid: None, leds, header: true };
+        let mut f = lights::fixture(&fan(10), 0);
+        let at = [[281.0, 346.0], [305.0, 418.0]];
+        lights::put(&fan(10), &mut f, &at);
+        let kept = lights::handles(&fan(10), &f);
+        assert!(lights::put(&fan(11), &mut f, &kept));
+        assert_eq!(lights::handles(&fan(11), &f), at);
+    }
 
     #[test]
     fn server_times_become_show_positions() {
