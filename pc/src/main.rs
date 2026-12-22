@@ -3,7 +3,7 @@
 
 use showstopper_pc::player::{lock, App};
 use showstopper_pc::store::Store;
-use showstopper_pc::{house, web};
+use showstopper_pc::{govee, house, web};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -34,6 +34,7 @@ fn main() {
         return;
     }
     app.clone().run();
+    govee::run(app.clone());
     house::run(app.clone());
     let mode = lock(&app.store).data["settings"]["mode"].as_str().unwrap_or("off").to_string();
     web::set_mode(&app, &mode);
@@ -60,7 +61,10 @@ fn main() {
                 .on_menu_event(|h, e| match e.id().as_ref() {
                     "open" => open(h, "/setup"),
                     "house" => open(h, "/pc/house"),
-                    "quit" => h.exit(0),
+                    "quit" => {
+                        govee::stop();
+                        h.exit(0);
+                    }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, e| {

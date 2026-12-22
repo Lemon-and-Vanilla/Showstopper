@@ -4,6 +4,9 @@ use crate::orgb::{Device, Zone, TYPE_GPU};
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
 
+/// `PcLight.device` of a light that isn't OpenRGB's
+pub const OFF_BOARD: u32 = u32::MAX;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PcLight {
     pub id: String,
@@ -24,6 +27,8 @@ pub enum Shape {
     /// rows, columns
     Grid(usize, usize),
     Ring,
+    /// around the back of a monitor, clockwise from the bottom left
+    Loop,
     Strip,
 }
 
@@ -32,6 +37,7 @@ impl PcLight {
         match self.grid {
             Some((h, w)) if h > 1 && w > 1 => Shape::Grid(h, w),
             _ if self.header && self.leds > 2 => Shape::Ring,
+            _ if self.device == OFF_BOARD && self.leds > 2 => Shape::Loop,
             _ => Shape::Strip,
         }
     }
@@ -118,6 +124,20 @@ pub fn bulbs(l: &PcLight) -> usize {
     }
 }
 
+/// Where bulb `i` of `n` is behind a monitor `wide` times as wide as it is tall: across and down, 0 to 1 each
+pub fn around(i: usize, n: usize, wide: f64) -> (f64, f64) {
+    let d = (i as f64 + 0.5) / n as f64 * 2.0 * (wide + 1.0);
+    if d < 1.0 {
+        (0.0, 1.0 - d)
+    } else if d < 1.0 + wide {
+        ((d - 1.0) / wide, 0.0)
+    } else if d < 2.0 + wide {
+        (1.0, d - 1.0 - wide)
+    } else {
+        (1.0 - (d - 2.0 - wide) / wide, 1.0)
+    }
+}
+
 /// The path of a light's bulbs from the few points it is dragged by on the photo: a keyboard's four corners (top left,
 /// top right, bottom left, bottom right), a ring's box (two corners), or a strip's own corners in wire order
 pub fn trace(l: &PcLight, handles: &[[f64; 2]]) -> Option<(Vec<[f64; 2]>, Option<Vec<usize>>)> {
@@ -143,6 +163,14 @@ pub fn trace(l: &PcLight, handles: &[[f64; 2]]) -> Option<(Vec<[f64; 2]>, Option
             counts.push(2);
             (pts, Some(counts))
         }
+        (Shape::Loop, &[tl, tr, bl, br]) => {
+            let wide = ((tr[0] - tl[0]).hypot(tr[1] - tl[1]) / (bl[0] - tl[0]).hypot(bl[1] - tl[1]).max(1.0)).clamp(0.2, 5.0);
+            let spot = |i: usize| around(i, l.leds, wide);
+            let pts = (0..l.leds).map(spot).map(|(x, y)| mix(mix(tl, tr, x), mix(bl, br, x), y)).collect();
+            let mut counts = vec![1; l.leds - 2];
+            counts.push(2);
+            (pts, Some(counts))
+        }
         (Shape::Strip, p) if (2..=20).contains(&p.len()) => (p.to_vec(), None),
         _ => return None,
     };
@@ -164,6 +192,11 @@ pub fn handles(l: &PcLight, fixture: &Value) -> Vec<[f64; 2]> {
         Shape::Ring if !points.is_empty() => {
             let edge = |i: usize, f: fn(f64, f64) -> f64| points.iter().map(|p| p[i]).reduce(f).unwrap_or(0.0);
             vec![[edge(0, f64::min), edge(1, f64::min)], [edge(0, f64::max), edge(1, f64::max)]]
+        }
+        Shape::Loop if !points.is_empty() => {
+            let edge = |i: usize, f: fn(f64, f64) -> f64| points.iter().map(|p| p[i]).reduce(f).unwrap_or(0.0);
+            let (l, t, r, b) = (edge(0, f64::min), edge(1, f64::min), edge(0, f64::max), edge(1, f64::max));
+            vec![[l, t], [r, t], [l, b], [r, b]]
         }
         _ => points,
     }
@@ -196,6 +229,7 @@ pub fn fixture(l: &PcLight, slot: usize) -> Value {
             vec![[300.0, top], [right, top], [300.0, low], [right, low]]
         }
         Shape::Ring => vec![[1040.0, top], [1160.0, top + 120.0]],
+        Shape::Loop => vec![[300.0, top], [700.0, top], [300.0, top + 170.0], [700.0, top + 170.0]],
         Shape::Strip => vec![[300.0, top], [700.0, top]],
     };
     put(l, &mut f, &start);
@@ -271,6 +305,14 @@ mod tests {
         let mut f = fixture(&ring, 0);
         assert!(put(&ring, &mut f, &[[10.0, 10.0], [30.0, 50.0]]));
         assert_eq!(handles(&ring, &f), [[10.0, 10.0], [30.0, 50.0]]);
+        let back = PcLight { device: OFF_BOARD, header: false, leds: 10, ..ring.clone() };
+        let screen = [[500.0, 200.0], [900.0, 200.0], [500.0, 400.0], [900.0, 400.0]];
+        let mut f = fixture(&back, 0);
+        assert!(put(&back, &mut f, &screen));
+        assert_eq!(handles(&back, &f), screen);
+        let (pos, _) = fixture_bulbs(&f).unwrap();
+        // up the left side, along the top, down the right side, back along the bottom
+        assert!(pos.len() == 10 && pos[0].0 < 501.0 && pos[2].1 < 201.0 && pos[3].0 > pos[2].0 && pos[5].0 > 899.0 && pos[8].1 > 399.0);
         let strip = PcLight { header: false, ..ring };
         let mut f = fixture(&strip, 0);
         assert!(put(&strip, &mut f, &[[0.0, 100.0], [0.0, 0.0], [200.0, 0.0], [200.0, 100.0]]));

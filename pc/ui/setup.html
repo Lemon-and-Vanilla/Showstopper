@@ -71,7 +71,7 @@ const fail = (e) => say(e.message);
 let lights = [], states = {}, settings = {}, picked = null, moving = false, photo = null;
 const parts = {}; // light on the photo -> its drawn pieces
 
-const corners = (l) => l.shape === "grid" ? [0, 1, 3, 2].map((i) => l.handles[i]) : l.handles;
+const corners = (l) => l.shape === "grid" ? [0, 1, 3, 2].map((i) => l.handles[i]) : l.shape === "loop" ? [2, 0, 1, 3, 2].map((i) => l.handles[i]) : l.handles;
 function outline(l) {
   if (l.shape === "ring") {
     const [[a, b], [c, d]] = l.handles;
@@ -92,9 +92,16 @@ function draw() {
   if (photo) svg.append(el("image", { href: photo, width: 1600, height: 900, preserveAspectRatio: "xMidYMid meet" }));
   svg.classList.toggle("moving", moving);
   for (const l of lights) {
-    const strip = l.shape === "strip", r = strip ? Math.max(gap(l) * .6, 14) : Math.max(gap(l) * .5, 3);
+    const strip = l.shape === "strip" || l.shape === "loop", r = strip ? Math.max(gap(l) * .35, 14) : Math.max(gap(l) * .5, 3);
     const dots = (k) => l.bulbs.map(([cx, cy]) => el("circle", { cx, cy, r: r * k, fill: "#000" }));
-    const layers = strip ? [el("g", { class: "glow", filter: "url(#wall)" }, ...dots(1.9))]
+    const wall = el("g", { class: "glow", filter: "url(#wall)", opacity: .85 }, ...dots(1.9));
+    if (l.shape === "loop") {
+      // it shines on the wall behind the monitor, not on its screen
+      svg.append(el("mask", { id: "behind", maskUnits: "userSpaceOnUse", x: 0, y: 0, width: 1600, height: 900 },
+        el("rect", { width: 1600, height: 900, fill: "#fff" }), el("polygon", { points: corners(l).map((p) => p.join()).join(" "), fill: "#000" })));
+      svg.append(el("g", { mask: "url(#behind)", class: "glow" }, wall));
+    }
+    const layers = strip ? [wall]
       : [el("g", { class: "glow", filter: "url(#soft)" }, ...dots(1.7)), el("g", { class: "glow" }, ...dots(.7))];
     const hit = outline(l);
     hit.setAttribute("tabindex", 0);
@@ -103,7 +110,8 @@ function draw() {
     hit.classList.toggle("on", picked === l.id);
     hit.append(el("title", {}, l.name));
     hit.onclick = () => pick(l.id);
-    svg.append(...layers, hit);
+    if (l.shape !== "loop") svg.append(...layers);
+    svg.append(hit);
     parts[l.id] = layers;
     if (!moving) { hit.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(l.id); } }; continue; }
     draggable(hit, l, () => true);

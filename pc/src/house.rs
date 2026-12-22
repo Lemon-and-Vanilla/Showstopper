@@ -1,7 +1,7 @@
 //! The link to the home server (docs/PC-LINK.md): the PC always asks, the server never connects in. Also the PC
 //! program's own settings addresses (/api/pc/...).
 use crate::lights;
-use crate::player::{lock, App, Play};
+use crate::player::{lock, rgb, App, Play};
 use crate::store::{now_ms, Store};
 use crate::web::{self, Reply};
 use serde_json::{json, Map, Value};
@@ -141,7 +141,7 @@ fn settings(app: &App) -> Value {
     json!({
         "mode": s["mode"].as_str().unwrap_or("off"), "server": server.unwrap_or_default(), "server_online": st.server_online,
         "music_apps": s["music_apps"].as_array().cloned().unwrap_or_else(|| vec![json!(crate::music::DEFAULT_APPS[0])]),
-        "openrgb": st.connected, "lights": lights, "headers": headers, "playing": st.local.as_ref().is_some_and(|p| p.output),
+        "mouse": st.devices.iter().find(|d| d.saving_mouse()).map(|d| d.name.clone()), "openrgb": st.connected, "lights": lights, "headers": headers, "playing": st.local.as_ref().is_some_and(|p| p.output),
     })
 }
 
@@ -225,6 +225,7 @@ fn drawn(l: &lights::PcLight, f: &Value) -> Value {
     let shape = match l.shape() {
         lights::Shape::Grid(..) => "grid",
         lights::Shape::Ring => "ring",
+        lights::Shape::Loop => "loop",
         lights::Shape::Strip => "strip",
     };
     json!({"id": f["id"], "light": l.id, "name": l.name, "shape": shape, "handles": lights::handles(l, f), "bulbs": bulbs})
@@ -297,6 +298,13 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
             }
             reply(200, settings(app))
         }
+        ("POST", ["mouse"]) => match body["color"].as_str().and_then(rgb) {
+            Some(c) => {
+                lock(&app.state).mouse_color = Some(c);
+                reply(200, json!({}))
+            }
+            None => reply(400, json!({"error": "That isn't a color."})),
+        },
         ("GET", ["setup"]) => reply(200, setup(app)),
         ("POST", ["place"]) => place(app, body),
         ("GET", ["house", "shows"]) => match base.and_then(|b| get(&b, "/api/shows")) {

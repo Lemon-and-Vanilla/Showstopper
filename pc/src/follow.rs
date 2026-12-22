@@ -1,6 +1,6 @@
 //! Immersive mode: the lights follow the main screen. A thread keeps a small copy of what's on it (DXGI desktop
 //! duplication); each light takes its colors from that.
-use crate::lights::{self, PcLight};
+use crate::lights::{self, PcLight, Shape};
 use crate::player::{lock, Colors, Source};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,10 +37,19 @@ pub fn shrink(buf: &[u8], width: usize, height: usize, pitch: usize, bgra: bool)
 }
 
 /// A keyboard shows the whole picture across its keys; a ring (fan) takes the screen's edge at the same angle; a
-/// strip takes the picture left to right.
+/// strip takes the picture left to right; the backlight takes the part of the screen it sits behind.
 pub fn sample(pic: &Picture, l: &PcLight) -> Vec<[u8; 3]> {
     let at = |x: f64, y: f64| pic[((y * H as f64) as usize).min(H - 1) * W + ((x * W as f64) as usize).min(W - 1)];
     let n = lights::bulbs(l);
+    if l.shape() == Shape::Loop {
+        // a patch rather than a spot: one bright icon at the edge shouldn't color the wall
+        let patch = |(x, y): (f64, f64)| {
+            let (cx, cy) = (0.08 + x * 0.84, 0.1 + y * 0.8);
+            let spots = (0..25).map(|k| at((cx + (k % 5 - 2) as f64 * 0.035).max(0.0), (cy + (k / 5 - 2) as f64 * 0.045).max(0.0)));
+            spots.fold([0u32; 3], |s, c| [s[0] + c[0] as u32, s[1] + c[1] as u32, s[2] + c[2] as u32]).map(|v| (v / 25) as u8)
+        };
+        return (0..n).map(|i| patch(lights::around(i, n, W as f64 / H as f64))).collect();
+    }
     (0..n)
         .map(|i| match l.grid {
             Some((h, w)) => at(((i % w) as f64 + 0.5) / w as f64, ((i / w) as f64 + 0.5) / h as f64),
@@ -125,6 +134,9 @@ mod tests {
         let pic = shrink(&buf, w, h, w * 4, true);
         let kb = PcLight { id: "k".into(), name: "k".into(), device: 0, zone: 0, grid: Some((2, 4)), leds: 8, header: false };
         assert_eq!(sample(&pic, &kb), [[255, 0, 0], [255, 0, 0], [0, 0, 255], [0, 0, 255]].repeat(2));
+        let back = PcLight { grid: None, leds: 10, device: lights::OFF_BOARD, ..kb.clone() };
+        let s = sample(&pic, &back);
+        assert_eq!((s[0], s[6]), ([255, 0, 0], [0, 0, 255])); // starts on the left, reaches the right after the top
         let ring = PcLight { grid: None, leds: 4, header: true, ..kb };
         let s = sample(&pic, &ring);
         assert_eq!((s[1], s[3]), ([0, 0, 255], [255, 0, 0])); // 3 o'clock is right, 9 o'clock is left

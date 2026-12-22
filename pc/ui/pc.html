@@ -35,6 +35,12 @@
 <p class="note">A fan's lights can't be counted by the PC. Change the number until the whole fan lights up. 0 means nothing is plugged in there.</p>
 <div id="counts"></div>
 
+<section id="mouse" hidden>
+<h2>Mouse</h2>
+<p class="note"><span id="mouseName"></span> can't show live colors. It can only save one color in its own memory, so shows and modes leave it alone.</p>
+<label>Color <input type="color" id="mouseColor" value="#1030ff"> <button id="saveMouse">Save to the mouse</button></label>
+</section>
+
 <h2>The house</h2>
 <label>Server address <input id="server" size="30" placeholder="http://homeserver:8080"> <button id="saveServer">Save</button></label>
 <p><button id="listShows">Copy a show from the house…</button></p>
@@ -58,6 +64,8 @@ function show(s) {
   if (document.activeElement !== $("#server")) $("#server").value = s.server;
   $("#status").textContent = (s.openrgb ? "Connected to OpenRGB." : "OpenRGB isn't running, so no light can be changed.")
     + (s.server ? (s.server_online ? " Connected to the house." : " No connection to the server.") : "");
+  $("#mouse").hidden = !s.mouse;
+  $("#mouseName").textContent = s.mouse || "";
   const headers = s.headers;
   if (!$("#counts").contains(document.activeElement)) {
     $("#counts").replaceChildren(...headers.map((l) => {
@@ -76,6 +84,10 @@ document.querySelectorAll("input[name=mode]").forEach((r) => r.onchange = () => 
 });
 $("#saveApps").onclick = () => api("settings", { music_apps: $("#apps").value.split(",").map((a) => a.trim()).filter(Boolean) }).then(show, fail);
 $("#saveServer").onclick = () => api("settings", { server: $("#server").value.trim() }).then(show, fail);
+$("#saveMouse").onclick = () => {
+  if (!confirm("This writes the color into the mouse's memory, along with its other settings such as DPI. Changing it now and then is fine. If the mouse feels different afterward, set its DPI again in its own app. Save it?")) return;
+  api("mouse", { color: $("#mouseColor").value }).then(() => { $("#status").textContent = "Sent to the mouse."; }, fail);
+};
 $("#listShows").onclick = () => api("house/shows").then((list) => {
   $("#shows").replaceChildren(...list.map((s) => {
     const li = document.createElement("li"), b = document.createElement("button");

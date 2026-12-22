@@ -14,6 +14,7 @@ base64 = "0.22"
 windows-capture = "2"
 wasapi = "0.28"
 sysinfo = "0.37"
+socket2 = "0.6"
 tauri = { version = "2", features = ["tray-icon"] }
 
 

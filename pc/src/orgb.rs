@@ -4,6 +4,8 @@
 //! mode called "Direct" that OpenRGB does not mark as saved automatically (`direct_mode`), and there is no function
 //! here that sends a save, profile or mode-setting packet. The only mode change is SetCustomMode, sent solely to
 //! devices that have such a Direct mode.
+//!
+//! The one exception is `save_mouse_color`: a mouse with no such mode, when the owner presses the button for it.
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
@@ -19,6 +21,7 @@ const UPDATE_LEDS: u32 = 1050;
 const SET_CUSTOM_MODE: u32 = 1100;
 
 pub const TYPE_GPU: i32 = 2;
+const TYPE_MOUSE: i32 = 6;
 
 #[derive(Debug, Clone, Default)]
 pub struct Zone {
@@ -46,6 +49,10 @@ impl Device {
     /// A "Direct" mode that doesn't save exists
     pub fn direct_mode(&self) -> Option<usize> {
         self.modes.iter().position(|(n, f)| n == "Direct" && f & AUTOMATIC_SAVE == 0)
+    }
+    /// A mouse whose only way to take a color is to remember it
+    pub fn saving_mouse(&self) -> bool {
+        self.kind == TYPE_MOUSE && self.direct_mode().is_none() && !self.colors.is_empty() && self.modes.get(self.active).is_some_and(|m| m.0 == "Custom")
     }
     pub fn paintable(&self) -> bool {
         self.direct_mode() == Some(self.active)
@@ -234,6 +241,18 @@ impl Client {
         if !d.paintable() {
             return Ok(());
         }
+        self.update_leds(d, colors)
+    }
+
+    /// One color, written into the mouse's own memory (which wears a little each time): only ever for a press of the button
+    pub fn save_mouse_color(&mut self, d: &Device, color: [u8; 3]) -> io::Result<()> {
+        if !d.saving_mouse() {
+            return Ok(());
+        }
+        self.update_leds(d, &vec![color; d.colors.len()])
+    }
+
+    fn update_leds(&mut self, d: &Device, colors: &[[u8; 3]]) -> io::Result<()> {
         let mut data = ((6 + colors.len() * 4) as u32).to_le_bytes().to_vec();
         data.extend((colors.len() as u16).to_le_bytes());
         for c in colors {
@@ -256,7 +275,10 @@ mod tests {
         assert!(!dev(&[("Direct", AUTOMATIC_SAVE)], 0).paintable());
         // the Model O: every mode saves, so it is never touched
         let mouse = dev(&[("Custom", AUTOMATIC_SAVE), ("Off", AUTOMATIC_SAVE)], 0);
-        assert!(mouse.direct_mode().is_none() && !mouse.paintable());
+        assert!(mouse.direct_mode().is_none() && !mouse.paintable() && !mouse.saving_mouse());
+        let mouse = Device { kind: TYPE_MOUSE, colors: vec![[0; 3]], ..mouse };
+        assert!(mouse.saving_mouse() && !mouse.paintable());
+        assert!(!Device { active: 1, ..mouse }.saving_mouse());
     }
 
     #[test]

@@ -2689,6 +2689,7 @@ dependencies = [
  "include_dir",
  "serde_json",
  "showstopper-engine",
+ "socket2",
  "sysinfo",
  "tauri",
  "tauri-build",

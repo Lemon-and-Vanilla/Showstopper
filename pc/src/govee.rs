@@ -1,0 +1,253 @@
+//! The Govee light strip behind the monitor, over the home network (no OpenRGB, no Govee account). The house has Govee
+//! lights of its own, so the rule that matters: nothing but a scan is ever sent to a light whose model isn't in
+//! `MODELS`. Colors are streamed, not set, so nothing is asked to be remembered by the strip.
+use crate::lights::{PcLight, OFF_BOARD};
+use crate::player::{lock, App};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde_json::{json, Value};
+use socket2::{Domain, Protocol, Socket, Type};
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+pub const LIGHT: &str = "pc-backlight";
+/// (model, zones) of the monitor strips it may drive. The zones run clockwise from the bottom left, seen from the front.
+const MODELS: [(&str, usize); 1] = [("H6609", 10)];
+const LISTEN: u16 = 4002;
+/// Set when the program is closing: the strip is handed back
+pub static QUIT: AtomicBool = AtomicBool::new(false);
+pub static DONE: AtomicBool = AtomicBool::new(true);
+
+fn packet(kind: u8, data: &[u8]) -> Vec<u8> {
+    let mut p = vec![0xBB];
+    p.extend((data.len() as u16).to_be_bytes());
+    p.push(kind);
+    p.extend(data);
+    p.push(p.iter().fold(0, |x, b| x ^ b));
+    p
+}
+
+/// One picture for the strip: a color for each zone, blended where they meet
+pub fn frame(colors: &[[u8; 3]]) -> Vec<u8> {
+    let mut data = vec![1, colors.len() as u8];
+    data.extend(colors.iter().flatten());
+    packet(0xB0, &data)
+}
+
+fn stream(on: bool) -> Vec<u8> {
+    packet(0xB1, &[on as u8])
+}
+
+struct Strip {
+    s: UdpSocket,
+    to: SocketAddr,
+}
+
+impl Strip {
+    fn send(&self, cmd: &str, data: Value) -> io::Result<()> {
+        self.s.send_to(json!({"msg": {"cmd": cmd, "data": data}}).to_string().as_bytes(), self.to).map(|_| ())
+    }
+
+    fn raw(&self, p: &[u8]) -> io::Result<()> {
+        self.send("razer", json!({"pt": STANDARD.encode(p)}))
+    }
+
+    /// The next answer from this strip, if one is waiting: (command, data)
+    fn answer(&self) -> Option<(String, Value)> {
+        let mut buf = [0; 2048];
+        loop {
+            let (n, from) = self.s.recv_from(&mut buf).ok()?;
+            let Ok(mut v) = serde_json::from_slice::<Value>(&buf[..n]) else { continue };
+            if from.ip() == self.to.ip() {
+                return Some((v["msg"]["cmd"].as_str()?.to_string(), v["msg"]["data"].take()));
+            }
+        }
+    }
+
+    /// Ask the strip how it is and wait a moment for the answer
+    fn status(&self) -> Option<Value> {
+        self.send("devStatus", json!({})).ok()?;
+        let until = Instant::now() + Duration::from_millis(1500);
+        while Instant::now() < until {
+            match self.answer() {
+                Some((cmd, data)) if cmd == "devStatus" => return Some(data),
+                Some(_) => {}
+                None => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
+        None
+    }
+}
+
+/// A socket on one of this PC's networks. Asking and listening on the same port is what lets Windows' firewall
+/// recognise the answers.
+fn socket(ip: Ipv4Addr) -> io::Result<UdpSocket> {
+    let s = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
+    s.set_reuse_address(true)?;
+    s.set_multicast_if_v4(&ip)?;
+    s.bind(&SocketAddrV4::new(ip, LISTEN).into())?;
+    s.set_nonblocking(true)?;
+    Ok(s.into())
+}
+
+/// This PC's addresses, one for each network it is on
+fn networks() -> Vec<Ipv4Addr> {
+    let name = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let found = (name.as_str(), 0).to_socket_addrs().into_iter().flatten();
+    found.filter_map(|a| match a.ip() {
+        std::net::IpAddr::V4(ip) if !ip.is_loopback() => Some(ip),
+        _ => None,
+    }).collect()
+}
+
+/// The zones of a strip we may drive, from its answer to a scan
+fn ours(reply: &Value) -> Option<usize> {
+    let sku = reply["msg"]["data"]["sku"].as_str().filter(|_| reply["msg"]["cmd"] == "scan")?;
+    MODELS.iter().find(|m| m.0 == sku).map(|m| m.1)
+}
+
+fn find() -> Option<(Strip, usize)> {
+    let scan = json!({"msg": {"cmd": "scan", "data": {"account_topic": "reserve"}}}).to_string();
+    let sockets: Vec<UdpSocket> = networks().into_iter().filter_map(|ip| socket(ip).ok()).collect();
+    for s in &sockets {
+        let _ = s.send_to(scan.as_bytes(), "239.255.255.250:4001");
+    }
+    let until = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < until {
+        for s in &sockets {
+            let mut buf = [0; 2048];
+            while let Ok((n, from)) = s.recv_from(&mut buf) {
+                let zones = serde_json::from_slice(&buf[..n]).ok().and_then(|v| ours(&v));
+                if let (Some(zones), Ok(s)) = (zones, s.try_clone()) {
+                    return Some((Strip { s, to: SocketAddr::new(from.ip(), 4003) }, zones));
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    None
+}
+
+/// Stream what the light shows until the strip stops answering or the program closes
+fn drive(app: &App, strip: &Strip, zones: usize) -> io::Result<()> {
+    let gone = || io::Error::new(io::ErrorKind::TimedOut, "the strip stopped answering");
+    let pause = || std::thread::sleep(Duration::from_millis(150)); // back-to-back commands can be dropped
+    let before = strip.status().ok_or_else(gone)?;
+    let dim = before["brightness"].as_u64().filter(|b| (1..100).contains(b));
+    let start = |on: bool| -> io::Result<()> {
+        if !on {
+            strip.send("turn", json!({"value": 1}))?;
+            pause();
+        }
+        if dim.is_some() {
+            strip.send("brightness", json!({"value": 100}))?; // the colors carry the brightness
+            pause();
+        }
+        strip.raw(&stream(true))?;
+        pause();
+        Ok(())
+    };
+    start(before["onOff"] == 1)?;
+    {
+        let mut st = lock(&app.state);
+        st.backlight = true;
+        if !st.lights.iter().any(|l| l.id == LIGHT) {
+            st.lights.push(PcLight { id: LIGHT.into(), name: "Monitor backlight".into(), device: OFF_BOARD, zone: 0, grid: None, leds: zones, header: false });
+        }
+    }
+    // the first time, it keeps the color it had
+    let had = ["r", "g", "b"].map(|k| before["color"][k].as_u64().unwrap_or(0).min(255));
+    let mut store = lock(&app.store);
+    if store.data["idle"][LIGHT].is_null() && had != [0; 3] {
+        store.data["idle"][LIGHT] = json!({"on": true, "color": format!("#{:02x}{:02x}{:02x}", had[0], had[1], had[2]), "brightness": before["brightness"].as_u64().unwrap_or(100).clamp(1, 100)});
+        let _ = store.save();
+    }
+    drop(store);
+    DONE.store(false, Ordering::Relaxed);
+    let (mut sent, mut sent_at) = (vec![], Instant::now());
+    let (mut asked, mut heard) = (Instant::now(), Instant::now());
+    while !QUIT.load(Ordering::Relaxed) {
+        let tick = Instant::now();
+        let colors = lock(&app.state).now.get(LIGHT).cloned().unwrap_or_default();
+        if colors.len() == zones && (colors != sent || sent_at.elapsed() > Duration::from_secs(2)) {
+            strip.raw(&frame(&colors))?;
+            (sent, sent_at) = (colors, Instant::now());
+        }
+        if asked.elapsed() > Duration::from_secs(5) {
+            strip.send("status", json!({}))?; // is it still taking the stream?
+            strip.send("devStatus", json!({}))?;
+            asked = Instant::now();
+        }
+        while let Some((cmd, data)) = strip.answer() {
+            heard = Instant::now();
+            // it lost power for a moment, or was switched off elsewhere: Showstopper is in charge of it, so take it back
+            let armed = data["pt"].as_str().and_then(|p| STANDARD.decode(p).ok()).filter(|p| p.len() > 4 && p[3] == 0xB2).map(|p| p[4] == 1);
+            let off = cmd == "devStatus" && data["onOff"] == 0;
+            if off || (cmd == "status" && armed == Some(false)) {
+                start(!off)?;
+                sent.clear();
+            }
+        }
+        if heard.elapsed() > Duration::from_secs(20) {
+            return Err(gone());
+        }
+        std::thread::sleep(Duration::from_millis(33).saturating_sub(tick.elapsed()));
+    }
+    strip.raw(&stream(false))?;
+    pause();
+    if let Some(b) = dim {
+        strip.send("brightness", json!({"value": b}))?;
+        pause();
+    }
+    if before["onOff"] == 0 {
+        strip.send("turn", json!({"value": 0}))?;
+    }
+    Ok(())
+}
+
+pub fn run(app: Arc<App>) {
+    std::thread::spawn(move || {
+        while !QUIT.load(Ordering::Relaxed) {
+            if let Some((strip, zones)) = find() {
+                let _ = drive(&app, &strip, zones);
+                lock(&app.state).backlight = false;
+                DONE.store(true, Ordering::Relaxed);
+            }
+            std::thread::sleep(Duration::from_secs(8));
+        }
+    });
+}
+
+/// Hand the strip back before the program ends; waits no longer than a couple of seconds
+pub fn stop() {
+    QUIT.store(true, Ordering::Relaxed);
+    let until = Instant::now() + Duration::from_secs(2);
+    while !DONE.load(Ordering::Relaxed) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packets_are_what_the_strip_expects() {
+        assert_eq!(STANDARD.encode(stream(true)), "uwABsQEK");
+        assert_eq!(STANDARD.encode(stream(false)), "uwABsQAL");
+        let f = frame(&[[255, 0, 0], [0, 0, 255]]);
+        assert_eq!(f[..6], [0xBB, 0, 8, 0xB0, 1, 2]);
+        assert_eq!((f.len(), f.iter().fold(0, |x, b| x ^ b)), (13, 0));
+    }
+
+    #[test]
+    fn only_the_monitor_strip_is_ever_driven() {
+        let reply = |cmd: &str, sku: &str| json!({"msg": {"cmd": cmd, "data": {"sku": sku}}});
+        assert_eq!(ours(&reply("scan", "H6609")), Some(10));
+        assert_eq!(ours(&reply("scan", "H702C")), None);
+        assert_eq!(ours(&reply("devStatus", "H6609")), None);
+        assert_eq!(ours(&json!({})), None);
+    }
+}

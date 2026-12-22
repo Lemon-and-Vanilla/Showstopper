@@ -94,6 +94,8 @@ pub struct State {
     pub devices: Vec<Device>,
     pub lights: Vec<PcLight>,
     pub connected: bool,
+    /// whether the strip behind the monitor is answering
+    pub backlight: bool,
     pub local: Option<Play>,
     pub house: Option<Play>,
     /// whether the server answered last time it was asked
@@ -103,6 +105,8 @@ pub struct State {
     pub now: Colors,
     /// set to have the light list and header sizes worked out again
     pub rescan: bool,
+    /// a color the owner asked to have saved in the mouse, once
+    pub mouse_color: Option<[u8; 3]>,
 }
 
 pub struct App {
@@ -131,6 +135,12 @@ pub fn idle_color(idle: &Value, id: &str) -> [u8; 3] {
     let c = v["color"].as_str().and_then(rgb).unwrap_or([255, 140, 50]);
     let k = v["brightness"].as_f64().unwrap_or(60.0).clamp(0.0, 100.0) / 100.0;
     c.map(|x| (x as f64 * k).round() as u8)
+}
+
+impl State {
+    pub fn online(&self, l: &PcLight) -> bool {
+        if l.device == lights::OFF_BOARD { self.backlight } else { self.connected }
+    }
 }
 
 impl App {
@@ -205,7 +215,9 @@ impl App {
             devices = client.devices()?;
         }
         let mut st = lock(&self.state);
+        let others: Vec<PcLight> = st.lights.iter().filter(|l| l.device == lights::OFF_BOARD).cloned().collect();
         st.lights = lights::lights(&devices, &counts);
+        st.lights.extend(others);
         st.devices = devices;
         st.connected = true;
         Ok(())
@@ -229,6 +241,11 @@ impl App {
                 let st = lock(&self.state);
                 (st.devices.clone(), st.lights.clone())
             };
+            if let Some(color) = lock(&self.state).mouse_color.take() {
+                if let Some(d) = devices.iter().find(|d| d.saving_mouse()) {
+                    client.save_mouse_color(d, color)?;
+                }
+            }
             for d in &devices {
                 let mine: Vec<&PcLight> = lights.iter().filter(|l| l.device == d.index).collect();
                 if mine.is_empty() {
@@ -254,7 +271,11 @@ impl App {
         std::thread::spawn(move || loop {
             let _ = self.drive();
             lock(&self.state).connected = false;
-            std::thread::sleep(Duration::from_secs(3)); // OpenRGB not up yet, or restarted
+            // OpenRGB not up yet, or restarted: lights that don't need it carry on
+            for _ in 0..90 {
+                self.tick();
+                std::thread::sleep(Duration::from_millis(33));
+            }
         });
     }
 }

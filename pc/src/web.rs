@@ -262,27 +262,28 @@ fn media(store: &Store, name: &str) -> Reply {
 }
 
 /// Addresses about saved things: everything that only reads or writes the store
-fn stored(store: &mut Store, lights: &[PcLight], online: bool, method: &str, path: &[&str], body: &Value) -> Reply {
+fn stored(store: &mut Store, lights: &[PcLight], away: &[String], method: &str, path: &[&str], body: &Value) -> Reply {
     let save = |store: &Store, v: Value| match store.save() {
         Ok(()) => ok(v),
         Err(_) => fail(500, "Couldn't save on this PC."),
     };
-    let states = |store: &Store| lights.iter().map(|l| (l.id.clone(), state_of(store, &l.id, online))).collect::<Map<_, _>>();
+    let state = |store: &Store, id: &str| state_of(store, id, lights.iter().any(|l| l.id == id) && !away.iter().any(|a| a == id));
+    let states = |store: &Store| lights.iter().map(|l| (l.id.clone(), state(store, &l.id))).collect::<Map<_, _>>();
     match (method, path) {
         ("GET", ["devices"]) => {
             let devices: Vec<Value> = lights
                 .iter()
-                .map(|l| json!({"id": l.id, "name": l.name, "kind": "pc", "room": "PC", "lan": true, "state": state_of(store, &l.id, online),
+                .map(|l| json!({"id": l.id, "name": l.name, "kind": "pc", "room": "PC", "lan": true, "state": state(store, &l.id),
                                 "capabilities": {"color": true, "white": true, "per_bulb": true}}))
                 .collect();
             ok(json!({"devices": devices, "scenes": [], "has_govee_key": false, "govee_lan_error": null}))
         }
         ("GET", ["states"]) => ok(Value::Object(states(store))),
-        ("GET", ["devices", id, "state"]) => ok(state_of(store, id, online)),
+        ("GET", ["devices", id, "state"]) => ok(state(store, id)),
         ("GET", ["devices", _, "meta"]) => ok(json!({"scenes": [], "note": "No scenes for this light."})),
         ("POST", ["devices", id, "control"]) => {
             control(store, id, body);
-            let v = state_of(store, id, online);
+            let v = state(store, id);
             save(store, v)
         }
         ("POST", ["control"]) => {
@@ -290,7 +291,7 @@ fn stored(store: &mut Store, lights: &[PcLight], online: bool, method: &str, pat
             let mut out = Map::new();
             for id in ids {
                 control(store, id, body);
-                out.insert(id.into(), state_of(store, id, online));
+                out.insert(id.into(), state(store, id));
             }
             save(store, Value::Object(out))
         }
@@ -492,11 +493,12 @@ pub fn handle(app: &Arc<App>, method: &str, url: &str, body: &[u8]) -> Reply {
             (_, ["pc", rest @ ..]) => house::pc_api(app, method, rest, &body),
             ("GET", r) if stub(r).is_some() => ok(stub(r).unwrap()),
             _ => {
-                let (lights, online) = {
+                let (lights, away) = {
                     let st = lock(&app.state);
-                    (st.lights.clone(), st.connected)
+                    let away: Vec<String> = st.lights.iter().filter(|l| !st.online(l)).map(|l| l.id.clone()).collect();
+                    (st.lights.clone(), away)
                 };
-                stored(&mut lock(&app.store), &lights, online, method, rest, &body)
+                stored(&mut lock(&app.store), &lights, &away, method, rest, &body)
             }
         },
         ["media", name] if method == "GET" => media(&lock(&app.store), name),

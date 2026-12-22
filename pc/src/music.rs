@@ -1,5 +1,5 @@
 //! Music-reactive: listens to chosen music apps only (not game sound), and moves each light's color with the beat.
-use crate::lights::{self, PcLight};
+use crate::lights::{self, PcLight, Shape};
 use crate::player::{idle_color, lock, Colors, Source};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
@@ -127,7 +127,8 @@ pub fn meter_colors(l: &PcLight, color: [u8; 3], level: f32) -> Vec<[u8; 3]> {
     let across = l.grid.map_or(n, |(_, w)| w);
     (0..n)
         .map(|i| {
-            let out = ((i % across) as f32 + 0.5 - across as f32 / 2.0).abs() / (across as f32 / 2.0);
+            // the backlight goes around, so it has no middle: all of it moves together
+            let out = if l.shape() == Shape::Loop { 0.0 } else { ((i % across) as f32 + 0.5 - across as f32 / 2.0).abs() / (across as f32 / 2.0) };
             let lit = ((level - out) * 3.0).clamp(0.0, 1.0);
             let k = 0.08 + 0.92 * lit * (0.4 + 0.6 * level);
             color.map(|c| (c as f32 * k) as u8)
