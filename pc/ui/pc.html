@@ -3,11 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PC settings · Showstopper</title>
+<title>Gaming modes · Showstopper</title>
 <style>
   body { font: 16px/1.5 "Segoe UI", sans-serif; background: #0f1218; color: #e8eaf0; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
   h2 { margin-top: 2rem; font-size: 1.1rem; }
   a { color: #8ab4ff; }
+  nav { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; }
+  nav b { margin-right: .75rem; }
+  nav a { padding: .35rem .75rem; border-radius: 6px; text-decoration: none; color: #9aa3b2; }
+  nav a.on { background: #1b2029; color: #e8eaf0; }
+  nav a.house { margin-left: auto; border: 1px solid #39404d; }
   input, button { font: inherit; background: #1b2029; color: inherit; border: 1px solid #39404d; border-radius: 6px; padding: .35rem .6rem; }
   input[type=number] { width: 5rem; }
   label { display: block; margin: .4rem 0; }
@@ -16,8 +21,8 @@
 </style>
 </head>
 <body>
-<p><a href="/">← Lights and shows</a></p>
-<h1>PC settings</h1>
+<nav><b>Gaming</b><a class="on" href="/pc">Modes</a><a href="/#lights">Lights</a><a href="/#shows">Shows</a><a href="/#house">Sets</a><a class="house" href="/pc/house">House</a></nav>
+<h1>Gaming modes</h1>
 <p id="status" class="note" role="status"></p>
 
 <h2>When no show is playing</h2>

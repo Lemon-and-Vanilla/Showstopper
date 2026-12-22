@@ -18,7 +18,8 @@ fn open(handle: &AppHandle, path: &str) {
         let _ = w.show();
         let _ = w.set_focus();
     } else {
-        let _ = WebviewWindowBuilder::new(handle, "main", WebviewUrl::External(url)).title("Showstopper").inner_size(1280.0, 860.0).build();
+        // the script also runs on the house screens, adding the Gaming tab there; they get no access to the app
+        let _ = WebviewWindowBuilder::new(handle, "main", WebviewUrl::External(url)).initialization_script(include_str!("../ui/hook.js")).title("Showstopper").inner_size(1280.0, 860.0).build();
     }
 }
 
@@ -47,30 +48,29 @@ fn main() {
             let handle = t.handle().clone();
             let _ = app.show_window.set(Box::new(move || {
                 let h = handle.clone();
-                let _ = handle.run_on_main_thread(move || open(&h, "/"));
+                let _ = handle.run_on_main_thread(move || open(&h, "/#lights"));
             }));
             let item = |id: &str, text: &str| MenuItem::with_id(t, id, text, true, None::<&str>);
-            let menu = Menu::with_items(t, &[&item("open", "Lights and shows")?, &item("house", "House")?, &item("pc", "PC settings")?, &item("quit", "Quit")?])?;
+            let menu = Menu::with_items(t, &[&item("open", "Gaming")?, &item("house", "House")?, &item("quit", "Quit")?])?;
             TrayIconBuilder::new()
                 .icon(t.default_window_icon().cloned().expect("icon"))
                 .tooltip("Showstopper")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|h, e| match e.id().as_ref() {
-                    "open" => open(h, "/"),
+                    "open" => open(h, "/#lights"),
                     "house" => open(h, "/pc/house"),
-                    "pc" => open(h, "/pc"),
                     "quit" => h.exit(0),
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, e| {
                     if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
-                        open(tray.app_handle(), "/");
+                        open(tray.app_handle(), "/#lights");
                     }
                 })
                 .build(t)?;
             if !hidden {
-                open(t.handle(), "/");
+                open(t.handle(), "/#lights");
             }
             Ok(())
         })
