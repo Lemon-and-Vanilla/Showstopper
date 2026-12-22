@@ -236,7 +236,7 @@ const filmsReady = Promise.all([api("effects/previews"), api("pc/previews")]).th
   films = {};
   for (const [k, v] of [...Object.entries(shows).map(([k, v]) => ["show:" + k, v]), ...Object.entries(ours)]) films[k] = { fps: v.fps, frames: v.frames.map(colorsIn) };
 }, () => { /* no pictures: the names still work */ });
-const filmAt = (name, t) => { const f = films?.[name]; return f?.frames.length ? f.frames[Math.floor(t * f.fps) % f.frames.length] : null; };
+const filmAt = (name, t, from = films) => { const f = from?.[name]; return f?.frames.length ? f.frames[Math.floor(t * f.fps) % f.frames.length] : null; };
 function drawBulbs(cv, colors) {
   const got = penOf(cv);
   if (!got || !colors) return;
@@ -251,10 +251,11 @@ function drawBulbs(cv, colors) {
 const painters = new WeakMap();
 /** Every canvas on the page that moves: `draw(canvas, seconds)`, 15 times a second while it can be seen */
 const moving = (cv, draw) => { cv.setAttribute("data-moves", ""); painters.set(cv, draw); return cv; };
-const film = (name) => moving(html("canvas", { ariaHidden: "true" }), (cv, t) => drawBulbs(cv, filmAt(name, t)));
-const still = matchMedia("(prefers-reduced-motion: reduce)");
+/** `own`: gives pictures to use instead of the usual ones, where it has them */
+const film = (name, own) => moving(html("canvas", { ariaHidden: "true" }), (cv, t) => drawBulbs(cv, filmAt(name, t, own?.()) || filmAt(name, t)));
+/** They move even when Windows is set to less motion: the owner asked for it, and how it moves is what they show */
 function drawMoving() {
-  const t = still.matches ? 1.5 : performance.now() / 1000; // one picture of it for who asked Windows for less motion
+  const t = performance.now() / 1000;
   document.querySelectorAll("canvas[data-moves]").forEach((cv) => {
     const at = cv.getBoundingClientRect();
     if (at.bottom > 0 && at.top < innerHeight) painters.get(cv)?.(cv, t);
@@ -265,7 +266,7 @@ function drawMoving() {
   setTimeout(() => requestAnimationFrame(tick), 60);
 })();
 /** An effect to pick: its moving picture with its name under it, like the show editor's */
-const fxCard = (key, name, filmName, on, pick, title) => put(html("button", { type: "button", className: "fx-card", title: title || name, onclick: pick }, film(filmName), html("span", { textContent: name })), key, { "aria-pressed": on });
+const fxCard = (key, name, filmName, on, pick, title, own) => put(html("button", { type: "button", className: "fx-card", title: title || name, onclick: pick }, film(filmName, own), html("span", { textContent: name })), key, { "aria-pressed": on });
 
 const LOOKS = [["pulse", "Pulse", "Swells with the bass"], ["spread", "Spread", "Grows outward when it's loud"], ["bars", "Pitch bars", "Low notes to high notes"], ["wave", "Wave", "Each hit rolls along"], ["chase", "Chase", "A spot runs round, faster when loud"],
   ["beats", "Beat colors", "A new color on every beat"], ["ripple", "Ripple", "Rings spread out on each beat"], ["sparkle", "Sparkle", "Hits throw sparks"], ["meter", "Level meter", "Fills up, green to red"], ["swirl", "Swirl", "Colors spin faster when it's loud"]];

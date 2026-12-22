@@ -580,24 +580,48 @@ pub fn blends(l: &PcLight, idle: &Value, keys: &[Option<String>], desk: Option<(
     Some(Value::Object(out))
 }
 
+const DOTS: usize = 20; // lights in a little moving picture
+
+fn film(draw: &mut dyn FnMut(f32) -> Vec<[u8; 3]>, secs: usize) -> Value {
+    const FPS: usize = 15;
+    let frames: Vec<String> = (0..secs * FPS).map(|f| draw(f as f32 / FPS as f32).iter().map(|c| format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect()).collect();
+    json!({"n": DOTS, "fps": FPS, "frames": frames})
+}
+
+/// A design held still and moving in every way, as moving pictures
+fn move_films(l: &PcLight, design: &[[u8; 3]]) -> Map<String, Value> {
+    let mut out = Map::new();
+    out.insert("still".into(), film(&mut |_| design.to_vec(), 1));
+    for kind in MOVES {
+        out.insert(format!("move:{kind}"), film(&mut |t| moved(l, kind, t, design), 12));
+    }
+    out
+}
+
+fn dots() -> PcLight {
+    PcLight { id: "p".into(), name: String::new(), device: 0, zone: 0, grid: None, leds: DOTS, header: false }
+}
+
+/// The same in the colors `design` has on the light `l`: across it, and on a keyboard each column's lit key nearest under
+/// the middle. None: all of it is dark, so there is nothing to see.
+pub fn moves(l: &PcLight, design: &[[u8; 3]]) -> Option<Value> {
+    let (rows, wide) = l.grid.unwrap_or((1, design.len()));
+    let row: Vec<[u8; 3]> = (0..DOTS).map(|i| {
+        let column = i * wide / DOTS;
+        (0..rows).filter_map(|r| design.get((rows / 2 + r) % rows * wide + column)).find(|c| **c != [0; 3]).copied().unwrap_or_default()
+    }).collect();
+    row.iter().any(|c| *c != [0; 3]).then(|| Value::Object(move_films(&dots(), &row)))
+}
+
 /// Little looping pictures of everything here for the screens, made by the code that drives the lights. The same form as
 /// the show effects' own: {name: {"n", "fps", "frames": [hex, ...]}}.
 pub fn previews() -> &'static Value {
     static ONCE: OnceLock<Value> = OnceLock::new();
     ONCE.get_or_init(|| {
-        const N: usize = 20;
-        const FPS: usize = 15;
-        let l = PcLight { id: "p".into(), name: String::new(), device: 0, zone: 0, grid: None, leds: N, header: false };
+        const N: usize = DOTS;
+        let l = dots();
         let design: Vec<[u8; 3]> = (0..N).map(|i| Tone::Palette(vec![[0, 120, 255], [150, 0, 255], [255, 0, 120], [255, 120, 0]]).at(i as f32 / N as f32).map(|v| v as u8)).collect();
-        let film = |draw: &mut dyn FnMut(f32) -> Vec<[u8; 3]>, secs: usize| {
-            let frames: Vec<String> = (0..secs * FPS).map(|f| draw(f as f32 / FPS as f32).iter().map(|c| format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect()).collect();
-            json!({"n": N, "fps": FPS, "frames": frames})
-        };
-        let mut out = Map::new();
-        out.insert("still".into(), film(&mut |_| design.clone(), 1));
-        for kind in MOVES {
-            out.insert(format!("move:{kind}"), film(&mut |t| moved(&l, kind, t, &design), 12));
-        }
+        let mut out = move_films(&l, &design);
         out.insert("busy".into(), film(&mut |t| vec![load_color(0.5 - 0.5 * (t / 6.0 * std::f32::consts::TAU).cos()); N], 6));
         let spots: Vec<_> = (0..N).map(|i| (i as f32, 0.0)).collect();
         for kind in TYPING {
@@ -794,6 +818,23 @@ mod tests {
         assert_eq!(Tone::of(&json!({"rainbow": true})), Tone::Rainbow);
         assert_eq!(Tone::of(&json!({"rainbow": true, "colors": "own"})), Tone::Own);
         assert_eq!(Tone::of(&json!({"colors": "palette", "palette": []})), Tone::Own);
+    }
+
+    #[test]
+    fn the_moves_are_shown_in_the_designs_own_colors() {
+        for l in &all_shapes() {
+            let n = lights::bulbs(l);
+            let m = moves(l, &vec![[255, 0, 0]; n]).unwrap();
+            assert_eq!(m.as_object().unwrap().len(), 1 + MOVES.len());
+            assert_eq!(m["still"]["frames"][0], "ff0000".repeat(DOTS));
+            assert!(m["move:wave"]["frames"].as_array().unwrap().iter().all(|f| f.as_str().unwrap().as_bytes().chunks(6).all(|c| &c[2..] == b"0000")), "only red");
+            assert!(moves(l, &vec![[0; 3]; n]).is_none(), "nothing to see");
+        }
+        // one lit row of a keyboard is found wherever it is
+        let l = &all_shapes().into_iter().find(|l| l.grid.is_some()).unwrap();
+        let wide = l.grid.unwrap().1;
+        let top: Vec<_> = (0..lights::bulbs(l)).map(|i| if i < wide { [0, 0, 255] } else { [0; 3] }).collect();
+        assert_eq!(moves(l, &top).unwrap()["still"]["frames"][0], "0000ff".repeat(DOTS));
     }
 
     #[test]

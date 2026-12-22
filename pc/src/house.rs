@@ -392,6 +392,22 @@ fn fits_typing(t: &Value, l: &lights::PcLight) -> bool {
         && or_none(&t["blend"], BLENDS.contains(&t["blend"].as_str().unwrap_or(""))) && or_none(&t["strength"], t["strength"].as_f64().is_some_and(|s| (0.05..=1.0).contains(&s)))
 }
 
+/// A light's settings for a picture of it: easier to see at full brightness
+fn shown(mut v: Value) -> Value {
+    if v.is_object() {
+        v["brightness"] = json!(100);
+        v["on"] = json!(true);
+    }
+    v
+}
+
+/// What each way of moving does to the design a light has; nothing when that is all dark
+fn moves(app: &App, id: &str) -> Option<Value> {
+    let l = lock(&app.state).lights.iter().find(|l| l.id == id)?.clone();
+    let v = shown(lock(&app.store).data["idle"][id].clone());
+    effects::moves(&l, &crate::player::still_colors(&json!({id: v}), &l))
+}
+
 /// The typing light of a keyboard mixed in every way, over what it shows; nothing when it has none on
 fn blends(app: &App, id: &str) -> Option<Value> {
     let (l, keys) = {
@@ -400,14 +416,10 @@ fn blends(app: &App, id: &str) -> Option<Value> {
         let keys = st.devices.iter().find(|d| d.index == l.device).and_then(|d| lights::key_names(d, &l))?;
         (l, keys)
     };
-    let (mut v, desk, layout) = {
+    let (v, desk, layout) = {
         let store = lock(&app.store);
-        (store.data["idle"][id].clone(), store.data["desk_fx"].clone(), store.data["layout"].clone())
+        (shown(store.data["idle"][id].clone()), store.data["desk_fx"].clone(), store.data["layout"].clone())
     };
-    if v.is_object() {
-        v["brightness"] = json!(100); // the pictures are easier to see at full brightness
-        v["on"] = json!(true);
-    }
     let design = crate::player::still_colors(&json!({id: v}), &l);
     effects::blends(&l, &v, &keys, (desk["on"] == true).then_some((&desk, &layout)), &design)
 }
@@ -581,6 +593,7 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
         ("POST", ["place"]) => place(app, body),
         ("POST", ["across"]) => across(app, body),
         ("GET", ["previews"]) => reply(200, effects::previews().clone()),
+        ("GET", ["moves", id]) => reply(200, moves(app, id).unwrap_or_else(|| json!({}))),
         ("GET", ["blends", id]) => reply(200, blends(app, id).unwrap_or_else(|| json!({}))),
         ("POST", ["desk"]) if body["drawn"].is_boolean() => {
             let all = lock(&app.state).lights.clone();

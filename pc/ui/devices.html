@@ -417,7 +417,8 @@ const TABS = {
     const kind = covered ? "" : fx.kind;
     if (!whole) {
       const move = (k) => set(k ? { kind: k, speed: fx.speed && MOVES[fx.kind] ? fx.speed : 1, back: fx.back === true } : null);
-      parts.push(section("Move my design", html("div", { className: "fx-grid" }, fxCard("move still", "Hold still", "still", !kind && !covered, () => move(null)), ...Object.entries(MOVES).map(([k, name]) => fxCard("move " + k, name, "move:" + k, kind === k, () => move(k)))),
+      parts.push(section("Move my design", html("div", { className: "fx-grid" }, fxCard("move still", "Hold still", "still", !kind && !covered, () => move(null), "", () => moves), ...Object.entries(MOVES).map(([k, name]) => fxCard("move " + k, name, "move:" + k, kind === k, () => move(k), "", () => moves))),
+        ...(l.px.every((c) => /^#0{6}/.test(c)) ? [html("p", { className: "note", textContent: "Your design is all black, so these show example colors. Give it some color to see it move." })] : []),
         ...(MOVES[kind] ? [slider("speed", "Speed", [.1, 4, .1], fx.speed ?? 1, (v) => `${v.toFixed(1)}×`, (v) => set({ ...fx, speed: v }))] : []),
         ...(["flow", "wave", "comet", "hue"].includes(kind) ? [seg("back", "Direction", [["on", "Forward"], ["back", "Backward"]], fx.back ? "back" : "on", (v) => set({ ...fx, back: v === "back" }))] : [])));
     }
@@ -500,6 +501,17 @@ const BLENDS = {
   difference: ["Difference", "Flips your color to its opposite where the typing light is.", "A black typing color changes nothing. Pick a brighter one."],
   subtract: ["Subtract", "Takes the typing color away from yours. White makes keys go dark.", "There's nothing to take away: unlit keys stay dark. Use a brighter design or another typing color."],
 };
+let moves = {}, movesAsked = "";
+/** The ways of moving in the colors this light has now, made by the code that drives the lights */
+function askMoves(l) {
+  const about = JSON.stringify([l.id, l.px]);
+  if (about === movesAsked) return;
+  if (JSON.parse(movesAsked || "[]")[0] !== l.id) moves = {}; // not another light's colors
+  movesAsked = about;
+  saving.then(() => api("pc/moves/" + encodeURIComponent(l.id))).then((m) => {
+    if (about === movesAsked) moves = Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { ...v, frames: v.frames.map(colorsIn) }]));
+  }, () => { if (about === movesAsked) movesAsked = ""; });
+}
 let mixes = {}, mixesFor = "", mixesAsked = "";
 /** A way of mixing, shown on a small keyboard with the design that's on the real one */
 const blendCard = (l, key, name, what, on, pick) => put(html("button", { type: "button", className: "fx-card", title: what, onclick: pick },
@@ -537,6 +549,7 @@ function fillPanel() {
   const names = [["colors", "Colors"], ["effects", "Effects"], ["music", "Music"], ...(l.shape === "grid" ? [["typing", "Typing"]] : []), ["setup", "Set up"]];
   box.replaceChildren(html("div", { className: "seg-top" }, seg("panel", "Panel", names, tab, (v) => { tab = v; panel(); box.scrollTop = 0; })), ...TABS[tab](l));
   if (tab === "typing" && l.typing) askMixes(l);
+  if (tab === "effects") askMoves(l);
   drawMoving();
 }
 function hint() {
