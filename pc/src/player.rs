@@ -283,6 +283,8 @@ impl App {
         lights::wired(colors, v["turn"].as_u64().unwrap_or(0) as usize, v["flip"] == true)
     }
 
+    /// Look at OpenRGB's devices and get ours ready. Orders go by a device's number, and when the list changes a number can
+    /// become the mouse's: so before each one, and if it did, this stops and the next turn looks again.
     fn scan(&self, client: &mut Client) -> std::io::Result<()> {
         let counts = lock(&self.store).data["settings"]["zones"].as_object().cloned().unwrap_or_default();
         let mut devices = client.devices()?;
@@ -291,10 +293,16 @@ impl App {
         for l in lights::lights(&devices, &counts) {
             let Some(d) = devices.iter().find(|d| d.index == l.device) else { continue };
             if !d.paintable() {
+                if !client.still(d)? {
+                    return Ok(());
+                }
                 client.go_direct(d)?;
                 changed = true;
             }
             if l.header && d.zones[l.zone].count != l.leds {
+                if !client.still(d)? {
+                    return Ok(());
+                }
                 client.resize(d, l.zone, l.leds)?;
                 changed = true;
             }
@@ -310,12 +318,18 @@ impl App {
                     if !on.iter().any(|h| h.0 == id && h.1 == lights::header_name(z)) {
                         continue;
                     }
+                    if !client.still(d)? {
+                        return Ok(());
+                    }
                     client.go_direct(d)?;
                     let start: usize = d.zones[..zi].iter().map(|z| z.count).sum();
                     let mut out = d.colors.clone();
                     out.iter_mut().skip(start).take(z.count).for_each(|c| *c = [0; 3]);
                     client.paint(d, &out)?;
                     std::thread::sleep(Duration::from_millis(200));
+                    if !client.still(d)? {
+                        return Ok(());
+                    }
                     client.resize(d, zi, 0)?;
                     changed = true;
                 }
@@ -331,6 +345,9 @@ impl App {
         st.lights.extend(others);
         st.devices = devices;
         st.connected = true;
+        if !st.devices.iter().any(|d| d.saving_mouse()) {
+            st.mouse_color = None;
+        }
         Ok(())
     }
 
@@ -353,11 +370,13 @@ impl App {
                 let st = lock(&self.state);
                 (st.devices.clone(), st.lights.clone())
             };
-            let mouse = lock(&self.state).mouse_color.take();
-            if let Some(color) = mouse {
-                if let Some(d) = devices.iter().find(|d| d.saving_mouse()) {
-                    client.save_mouse_color(d, color)?;
+            let mouse = lock(&self.state).mouse_color;
+            if let (Some(color), Some(d)) = (mouse, devices.iter().find(|d| d.saving_mouse())) {
+                if !client.still(d)? {
+                    continue; // look again first; the color waits
                 }
+                lock(&self.state).mouse_color = None;
+                client.save_mouse_color(d, color)?;
             }
             for d in &devices {
                 let mine: Vec<&PcLight> = lights.iter().filter(|l| l.device == d.index).collect();

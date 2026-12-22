@@ -66,6 +66,8 @@ struct Rgb {
     /// (packet, the name of the device that had that number just then, body)
     got: Vec<(u32, &'static str, Vec<u8>)>,
     clients: Vec<TcpStream>,
+    /// the list to shift to right after the last device of this one has been read
+    then: Option<Vec<Dev>>,
 }
 
 impl Rgb {
@@ -84,7 +86,7 @@ impl Rgb {
 fn openrgb(devices: Vec<Dev>) -> (u16, Arc<Mutex<Rgb>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    let rgb = Arc::new(Mutex::new(Rgb { devices, got: vec![], clients: vec![] }));
+    let rgb = Arc::new(Mutex::new(Rgb { devices, got: vec![], clients: vec![], then: None }));
     let all = rgb.clone();
     std::thread::spawn(move || for s in listener.incoming().flatten() {
         let rgb = all.clone();
@@ -129,6 +131,11 @@ fn serve(mut s: TcpStream, rgb: &Mutex<Rgb>) {
             m.extend(a);
             let _ = s.write_all(&m);
         }
+        if packet == 1 && dev + 1 == r.devices.len() {
+            if let Some(next) = r.then.take() {
+                r.shift(next);
+            }
+        }
     }
 }
 
@@ -172,6 +179,38 @@ fn the_mouse_gets_nothing_even_as_the_list_shifts() {
     // nothing that saves: only a size, colors and "Direct" are ever sent
     assert!(r.got.iter().all(|g| [0, 1, 40, 50, 1000, 1050, 1100].contains(&g.0)), "{:?}", r.got.iter().map(|g| g.0).collect::<std::collections::BTreeSet<_>>());
     drop(r);
+    let _ = std::fs::remove_dir_all(lock(&app.store).dir.clone());
+}
+
+#[test]
+fn the_mouse_gets_nothing_when_the_list_shifts_during_a_look_at_it() {
+    let (port, rgb) = openrgb(vec![strip(), board(), mouse()]);
+    // the strip needs its Direct mode and the fan's plug its size: by then, those numbers are the mouse's
+    lock(&rgb).then = Some(vec![mouse(), mouse(), strip(), board()]);
+    let app = pc("during", port);
+    until("both lights painted", 8, || lock(&rgb).colors_for("Strip") > 5 && lock(&rgb).colors_for("Board") > 5);
+    let wrong: Vec<_> = lock(&rgb).got.iter().filter(|g| g.1 == "Mouse" && g.0 >= 1000).map(|g| g.0).collect();
+    assert!(wrong.is_empty(), "the mouse was sent {wrong:?}");
+    let _ = std::fs::remove_dir_all(lock(&app.store).dir.clone());
+}
+
+#[test]
+fn one_press_saves_the_mouse_one_color_and_only_when_it_is_there() {
+    let press = |app: &Arc<App>| showstopper_pc::web::handle(app, "POST", "/api/pc/mouse", br##"{"color": "#1030ff"}"##).status;
+    let (port, rgb) = openrgb(vec![strip(), mouse()]);
+    let app = pc("press", port);
+    assert_eq!(press(&app), 409);
+    until("painted", 6, || lock(&rgb).colors_for("Strip") > 5);
+    assert_eq!(press(&app), 200);
+    until("saved", 2, || lock(&rgb).colors_for("Mouse") > 0);
+    std::thread::sleep(Duration::from_millis(500));
+    let r = lock(&rgb);
+    let sent: Vec<_> = r.got.iter().filter(|g| g.1 == "Mouse" && g.0 >= 1000).collect();
+    assert_eq!((sent.len(), &sent[0].2[6..9]), (1, &[0x10, 0x30, 0xff][..]));
+    drop(r);
+    lock(&rgb).shift(vec![strip()]);
+    until("the mouse is gone", 3, || lock(&app.state).devices.len() == 1);
+    assert_eq!(press(&app), 409);
     let _ = std::fs::remove_dir_all(lock(&app.store).dir.clone());
 }
 

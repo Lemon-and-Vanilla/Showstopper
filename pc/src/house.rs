@@ -552,7 +552,11 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
         }
         ("POST", ["mouse"]) => match body["color"].as_str().and_then(rgb) {
             Some(c) => {
-                lock(&app.state).mouse_color = Some(c);
+                let mut st = lock(&app.state);
+                if !st.connected || !st.devices.iter().any(|d| d.saving_mouse()) {
+                    return reply(409, json!({"error": "The mouse can't be reached now. Is OpenRGB running?"}));
+                }
+                st.mouse_color = Some(c);
                 reply(200, json!({}))
             }
             None => reply(400, json!({"error": "That isn't a color."})),

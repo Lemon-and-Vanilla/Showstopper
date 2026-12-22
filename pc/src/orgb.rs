@@ -205,24 +205,37 @@ impl Client {
         self.changed = false;
         let v = self.ask(REQUEST_COUNT, 0, &[])?;
         let n = u32::from_le_bytes(v.get(..4).ok_or_else(|| bad("no count"))?.try_into().unwrap());
-        (0..n.min(64)).map(|i| parse_device(i, &self.ask(REQUEST_DATA, i, &3u32.to_le_bytes())?)).collect()
+        let mut all = vec![];
+        for i in 0..n.min(64) {
+            match parse_device(i, &self.ask(REQUEST_DATA, i, &3u32.to_le_bytes())?) {
+                Ok(d) => all.push(d),
+                Err(e) => crate::log::note("device", &format!("Device {i} in OpenRGB's list can't be used: {e}.")), // the others can
+            }
+        }
+        Ok(all)
     }
 
     /// Whether OpenRGB has said its device list changed since `devices` (also notices a closed connection)
     pub fn list_changed(&mut self) -> io::Result<bool> {
-        self.s.set_nonblocking(true)?;
-        let mut one = [0u8; 1];
-        let waiting = self.s.peek(&mut one);
-        self.s.set_nonblocking(false)?;
-        match waiting {
-            Ok(0) => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "OpenRGB closed")),
-            Ok(_) => {
-                self.receive()?;
+        loop {
+            self.s.set_nonblocking(true)?;
+            let waiting = self.s.peek(&mut [0u8; 1]);
+            self.s.set_nonblocking(false)?;
+            match waiting {
+                Ok(0) => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "OpenRGB closed")),
+                Ok(_) => {
+                    self.receive()?;
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(self.changed),
+                Err(e) => return Err(e),
             }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
-            Err(e) => return Err(e),
         }
-        Ok(self.changed)
+    }
+
+    /// Whether this device still has its number, asked just now: before an order that isn't a picture
+    pub fn still(&mut self, d: &Device) -> io::Result<bool> {
+        let now = self.ask(REQUEST_DATA, d.index, &3u32.to_le_bytes())?;
+        Ok(!self.list_changed()? && parse_device(d.index, &now).is_ok_and(|n| n.name == d.name && n.kind == d.kind))
     }
 
     /// How many LEDs a header drives. In OpenRGB's MSI driver this only sets a count in memory and reads the board's
