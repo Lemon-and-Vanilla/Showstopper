@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Showstopper</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23597f88' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M15 14c.2-1 .7-1.7 1.5-2.5A5 5 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5M9 18h6M10 22h4'/></svg>">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-lights" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></symbol>
+  <symbol id="i-shows" viewBox="0 0 24 24"><path d="M3 6h8v4H3zM13 6h8v4h-8zM3 14h12v4H3zM17 14h4v4h-4z"/></symbol>
+  <symbol id="i-house" viewBox="0 0 24 24"><path d="M3 20h18M5 20V10l7-5 7 5v10M10 20v-5h4v5"/></symbol>
+  <symbol id="i-schedule" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8M6.6 6.6a8 8 0 1 0 10.8 0"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
+  <symbol id="i-sunset" viewBox="0 0 24 24"><path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 4v6M9 7l3 3 3-3M4.5 11.5l1.4 1.4M19.5 11.5l-1.4 1.4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5.5h3.5v13H7zM13.5 5.5H17v13h-3.5z"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5M4 12h10a5 5 0 0 1 0 10h-2"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 7l5 5-5 5M20 12H10a5 5 0 0 0 0 10h2"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
+  <symbol id="i-pop" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-beat" viewBox="0 0 24 24"><path d="M3 12h3l2-6 4 12 3-9 2 3h4"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="M5 19L16 8M14 6l4 4M18 3v3M21 6h-3M6 4v2M4 5h2M19 15v2M18 16h2"/></symbol>
+  <symbol id="i-group" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/><path d="M13 7h6v4M11 17H5v-4"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+  <symbol id="i-blink" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 24 24"><path d="M12 3l7 15H5zM12 18v3"/></symbol>
+  <symbol id="i-string" viewBox="0 0 24 24"><path d="M3 9c5 6 13 6 18 0"/><circle cx="7" cy="14" r="1.3"/><circle cx="12" cy="15.5" r="1.3"/><circle cx="17" cy="14" r="1.3"/></symbol>
+  <symbol id="i-flood" viewBox="0 0 24 24"><rect x="4" y="12" width="9" height="7" rx="1.5"/><path d="M13 13.5l7-4M13 17.5l7 3M8.5 19v2.5"/></symbol>
+  <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M6 4l12 7-5 1.5L11 18z"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/></symbol>
+  <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.3"/></symbol>
+  <symbol id="i-line" viewBox="0 0 24 24"><path d="M5 19L19 5"/></symbol>
+  <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M6 6h12M12 6v13"/></symbol>
+  <symbol id="i-outline" viewBox="0 0 24 24"><path d="M3 20h18M5 20V10l7-5 7 5v10M10 20v-5h4v5"/></symbol>
+  <symbol id="i-arr-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-arr-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-arr-left" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-arr-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+</svg>
+
+<div class="app" id="app">
+<aside class="side" id="side">
+  <div class="brand"><i class="logo"></i><span>Showstopper</span></div>
+  <button class="nav" data-view="home" title="Home (1)"><svg class="ic"><use href="#i-home"/></svg><span>Home</span><span class="k">1</span></button>
+  <button class="nav" data-view="lights" title="Lights (2)"><svg class="ic"><use href="#i-lights"/></svg><span>Lights</span><span class="k">2</span></button>
+  <button class="nav" data-view="shows" title="Shows (3)"><svg class="ic"><use href="#i-shows"/></svg><span>Shows</span><span class="k">3</span></button>
+  <button class="nav" data-view="house" title="Sets (4)"><svg class="ic"><use href="#i-house"/></svg><span>Sets</span><span class="k">4</span></button>
+  <button class="nav" data-view="schedule" title="Schedule (5)"><svg class="ic"><use href="#i-schedule"/></svg><span>Schedule</span><span class="k">5</span></button>
+  <button class="nav more-btn" id="btn-more" title="More"><svg class="ic"><use href="#i-more"/></svg><span>More</span></button>
+  <div class="grow"></div>
+  <div class="side-more" id="side-more">
+    <button class="status" id="side-status" title="Open Lights"><b><span class="led"></span><span id="side-status-head">Checking the lights…</span></b><span id="side-status-sub"></span></button>
+    <button class="nav util" id="btn-cmd" title="Find an action (Ctrl+K)"><svg class="ic"><use href="#i-search"/></svg><span>Find an action</span><span class="k">Ctrl K</span></button>
+    <button class="nav util" id="btn-settings" title="Settings"><svg class="ic"><use href="#i-gear"/></svg><span>Settings</span></button>
+  </div>
+</aside>
+
+<div class="main-col" id="main-col">
+
+<main id="view-layout" class="layout-view hidden">
+  <!-- House: the set-up steps or "Your house" on the left (houseguide.ts) with the drawing tools docked under them,
+       the photo in the middle with each controller's lights laid flat under it (housestrip.ts), the picked thing on
+       the right (houseprops.ts). Drawing, zoom, 3D and saving: layout.ts. -->
+  <div class="hg-col">
+    <div id="hg-guide" class="hg-guide"></div>
+    <div id="hg-pal" class="hg-pal" hidden>
+      <div class="row sb"><div class="eyebrow">Drawing tools</div><button class="btn small ghost" data-hg="palette">Close</button></div>
+      <div class="cols">
+        <button class="tool active" data-tool="select" title="Select, move and reshape (V)"><svg class="ic"><use href="#i-cursor"/></svg>Select and move<kbd>V</kbd></button>
+        <button class="tool" data-tool="string" title="Click along your roofline, double-click to finish (S)"><svg class="ic"><use href="#i-string"/></svg>Light string<kbd>S</kbd></button>
+        <button class="tool" data-tool="tree" title="Drag a box where the tree stands (E)"><svg class="ic"><use href="#i-tree"/></svg>Light tree<kbd>E</kbd></button>
+        <button class="tool" data-tool="single" title="Click where it goes: a floodlight, spotlight or one bulb (P)"><svg class="ic"><use href="#i-flood"/></svg>Single light<kbd>P</kbd></button>
+        <button class="tool" data-tool="house" title="Drag to drop a house outline (H)"><svg class="ic"><use href="#i-outline"/></svg>House outline<kbd>H</kbd></button>
+        <button class="tool" data-tool="line" title="Click points, double-click to finish (L)"><svg class="ic"><use href="#i-line"/></svg>Line or roof<kbd>L</kbd></button>
+        <button class="tool" data-tool="rect" title="Drag a rectangle: windows, doors, garage (R)"><svg class="ic"><use href="#i-rect"/></svg>Rectangle<kbd>R</kbd></button>
+        <button class="tool" data-tool="text" title="Click to add a label (T)"><svg class="ic"><use href="#i-text"/></svg>Label<kbd>T</kbd></button>
+      </div>
+      <label class="ptool" title="Lines points up on a grid. Hold Alt to switch it off for a moment.">Snap to line up
+        <span class="switch"><input type="checkbox" id="lt-snap" checked><span></span></span></label>
+      <label class="ptool dev">New lights belong to<select id="lt-device"></select></label>
+    </div>
+  </div>
+
+  <div class="hg-work">
+    <div class="hg-top">
+      <h2>Sets</h2><span id="hg-sub" class="sub"></span><span id="lt-saved" class="faint hide-s"></span>
+      <button class="btn ghost icon" id="lt-undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg class="ic"><use href="#i-undo"/></svg></button>
+      <button class="btn ghost icon" id="lt-redo" title="Redo (Ctrl+Y)" aria-label="Redo"><svg class="ic"><use href="#i-redo"/></svg></button>
+      <button class="btn ghost icon hide-s" id="lt-photo" aria-pressed="true" title="Show or hide the house photo, on every screen" aria-label="Show the photo"><svg class="ic"><use href="#i-photo"/></svg></button>
+      <div class="seg hide-s" id="lt-zoomctl">
+        <button data-z="out" title="Zoom out (−)" aria-label="Zoom out">−</button><button class="on num" data-z="reset" id="lt-zoom" title="Back to the whole photo (0)">100%</button><button data-z="in" title="Zoom in (+)" aria-label="Zoom in">+</button><button data-z="fit" title="Fit everything (F)">Fit</button></div>
+      <div class="seg" id="lt-viewmode"><button class="active" data-mode="2d">2D</button><button data-mode="3d">3D</button></div>
+      <div class="hg-addwrap">
+        <button class="btn primary" id="hg-add-btn" aria-haspopup="menu" aria-expanded="false"><svg class="ic"><use href="#i-plus"/></svg>Add a light</button>
+        <div class="sh-menu hg-add-menu" id="hg-add-menu" role="menu" hidden>
+          <button role="menuitem" data-add="string"><svg class="ic"><use href="#i-string"/></svg><span><b>String of lights</b><br><small>Click along a roofline or railing, double-click to finish</small></span></button>
+          <button role="menuitem" data-add="tree"><svg class="ic"><use href="#i-tree"/></svg><span><b>Christmas tree</b><br><small>Drag a box where the tree stands</small></span></button>
+          <button role="menuitem" data-add="single"><svg class="ic"><use href="#i-flood"/></svg><span><b>Single light</b><br><small>A floodlight, spotlight or one bulb: click where it goes</small></span></button>
+        </div>
+      </div>
+      <button class="btn hide-s" id="hg-tools-btn" title="Draw an outline, lines, boxes, labels, or place lights by hand"><svg class="ic"><use href="#i-pencil"/></svg>Drawing tools</button>
+    </div>
+    <div class="lt-stage hg-stage">
+      <svg id="lt-svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid meet"></svg>
+      <canvas id="lt-3d" class="view3d hidden"></canvas>
+      <div id="hg-banner" class="hg-banner"></div>
+      <div id="lt-live-badge" class="live-badge hidden"></div>
+      <div id="hg-empty" class="hg-empty" hidden><b>Start with a photo of the house</b><span>Stand in the street, straight on. Dusk works best.</span>
+        <div class="row"><button class="dbtn pri" data-hg="pick">Choose a photo</button><button class="dbtn" data-hg="palette">Draw it instead</button></div></div>
+      <div id="lt-3d-hint" class="v3-hint hidden">Drag to orbit · Shift+drag to pan · Scroll to zoom · Double-click to reset. Use Add a string or Add a tree to place lights here.
+        Draw and move things in 2D; set how far in front each one sits in its settings.</div>
+    </div>
+    <div id="lt-views" class="views-bar"></div>
+    <div id="hg-strip" class="hg-strip" hidden></div>
+    <div class="hg-foot"><span id="lt-hint"></span><span class="k"><kbd>Scroll</kbd> zoom &nbsp; drag the photo to move around &nbsp; <kbd>Arrows</kbd> nudge &nbsp; <kbd>Del</kbd> remove &nbsp; <kbd>Alt</kbd> no snapping</span></div>
+    <input type="file" id="lt-bg-file" accept="image/*" hidden>
+  </div>
+
+  <aside class="lt-props" id="lt-props"></aside>
+</main>
+
+<main id="view-shows" class="shows-view hidden">
+  <!-- top bar: the show's name opens the show menu (switch, new, rename, music, beats, auto show, groups, import / export,
+       the screen's own layout); its facts beside it -->
+  <div class="sh-top">
+    <button id="sh-name" class="sh-name" title="Show menu" aria-haspopup="menu" aria-expanded="false"><span id="sh-name-txt">No show yet</span><svg class="ic"><use href="#i-down"/></svg></button>
+    <span id="sh-facts" class="sh-facts faint"></span>
+    <span class="spacer"></span>
+    <span id="sh-count" class="sh-facts faint"></span><span id="sh-saved" class="sh-facts faint"></span>
+    <button id="sh-settings-btn" class="btn small sh-phone-only" title="The whole show's settings">Show settings</button>
+    <div id="sh-menu" class="sh-menu hidden" role="menu">
+      <div id="sh-menu-shows" class="sh-menu-shows"></div><hr>
+      <button id="sh-new" role="menuitem"><svg class="ic"><use href="#i-plus"/></svg>New show</button>
+      <button id="sh-rename" role="menuitem">Rename this show</button>
+      <button id="sh-delete" class="danger" role="menuitem">Delete this show</button><hr>
+      <button id="sh-music" role="menuitem"><svg class="ic"><use href="#i-music"/></svg><span id="sh-music-txt">Add music…</span></button>
+      <button id="sh-audio-remove" class="hidden" role="menuitem">Remove the music</button>
+      <button id="sh-beats" role="menuitem" title="Find the beats in the music and mark them"><svg class="ic"><use href="#i-beat"/></svg>Find beats</button>
+      <button id="sh-auto" role="menuitem" title="Build a show from the music automatically"><svg class="ic"><use href="#i-wand"/></svg>Auto show</button>
+      <button id="sh-groups" role="menuitem" title="Light groups: one track for several lights, effects flow across them"><svg class="ic"><use href="#i-group"/></svg>Groups…</button><hr>
+      <button id="sh-versions" role="menuitem" title="The show as it was earlier today, yesterday… Bring one back if something went wrong">Earlier versions…</button>
+      <button id="sh-import-btn" role="menuitem">Import a show…</button>
+      <button id="sh-export" role="menuitem">Export this show (with music)…</button>
+      <button id="sh-house" role="menuitem">Edit house layout</button>
+      <button id="sh-ui-btn" role="menuitem" title="Customize this screen"><svg class="ic"><use href="#i-gear"/></svg>Arrange this screen…</button>
+    </div>
+    <input type="file" id="sh-import" accept=".json,application/json" hidden>
+    <input type="file" id="sh-audio" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac" hidden>
+    <div id="sh-ui" class="sh-ui card hidden"></div>
+  </div>
+
+  <!-- the house preview, and the effects library beside it -->
+  <div class="sh-upper" id="sh-upper">
+    <div class="sh-preview">
+      <div class="sh-ov sh-ov-l">
+        <div class="view-toggle live-toggle" id="sh-livemode" title="Editor: the show at the playhead. Live: what the real lights are showing right now.">
+          <button class="active" data-live="0">Editor</button><button data-live="1">Live</button></div>
+        <span id="sh-cap" class="sh-cap hidden"><i class="livedot"></i>Playing on the real lights</span>
+      </div>
+      <div class="sh-ov sh-ov-r">
+        <div class="sh-zoombtns" id="sh-zoombtns">
+          <button id="sh-zfit" class="sh-ovbtn sh-zfit" title="Show the whole house again (or double-click the preview)" hidden>Fit</button>
+          <button id="sh-zout" class="sh-ovbtn" title="Zoom out (mouse wheel over the preview)">−</button>
+          <button id="sh-zin" class="sh-ovbtn" title="Zoom in (mouse wheel over the preview; drag to move around)">+</button>
+        </div>
+        <div class="view-toggle" id="sh-viewmode"><button class="active" data-mode="2d">2D</button><button data-mode="3d">3D</button></div>
+        <button id="sh-downglow" class="sh-ovbtn" aria-pressed="true" title="The light the strings cast down onto the house, on this set's house pictures (on / off; each set keeps its own)">Glow</button>
+        <button id="sh-popout" class="sh-ovbtn" title="Pop the timeline out into its own window, so the preview gets this whole screen"><svg class="ic"><use href="#i-pop"/></svg></button>
+      </div>
+      <div id="sh-live-badge" class="live-badge hidden"></div>
+      <div id="sh-views" class="views-bar sh-views hidden"></div>
+      <svg id="sh-svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid meet"></svg>
+      <canvas id="sh-3d" class="view3d hidden"></canvas>
+      <div id="sh-empty" class="sh-empty hidden"><div><p>Place your lights on the <b>Sets</b> screen first. Each placed light gets its own track here.</p><a class="btn" href="#house">Open Sets</a></div></div>
+    </div>
+    <section class="sh-lib" id="sh-lib" aria-label="Effects">
+      <div class="sh-lib-h"><h2>Effects</h2><span id="sh-lib-hint" class="faint"></span></div>
+      <div class="sh-lib-b" id="sh-lib-b"></div>
+    </section>
+  </div>
+    <div class="sh-split sh-hsplit" id="sh-hsplit" title="Drag to resize · double-click to reset"></div>
+    <div class="sh-split sh-vsplit" id="sh-vsplit" title="Drag to resize · double-click to reset"></div>
+    <aside class="sh-side insp" id="sh-side">
+      <div class="insp-h"><div><div class="eyebrow insp-eyebrow">Show</div><h2 class="insp-title"></h2></div></div>
+      <div class="insp-b"><div id="sh-props"></div></div>
+    </aside>
+
+  <!-- transport: play, where the playhead is, the editing tools, snapping, markers, undo, real lights, repeat, zoom -->
+  <div class="sh-transport">
+    <button id="sh-play" class="sh-playb" title="Play / pause (Space)"><svg class="ic"><use href="#i-play"/></svg></button>
+    <button id="sh-stop" class="btn icon" title="Stop and go back to the start (Home)"><svg class="ic"><use href="#i-stop"/></svg></button>
+    <div class="sh-rd" title="Bar and beat, with seconds underneath"><b id="sh-bb"></b><small id="sh-time">0:00.0</small></div>
+    <span id="sh-where" class="sh-where"></span>
+    <span class="sh-sep"></span>
+    <div class="seg" id="sh-tools" role="group" aria-label="Tool">
+      <button data-tool="select" class="on" title="Select: click to pick, drag to move, drag an edge to resize, drag empty space to box-select">Select</button>
+      <button data-tool="add" title="Add: click a track to drop the chosen effect">Add</button>
+      <button data-tool="split" title="Split: click an effect where you want to cut it">Split</button></div>
+    <label class="sh-snap"><span class="faint">Snap to</span><select id="sh-snap" aria-label="Snap to">
+      <option value="fine" title="Every grid line you can see: zoom in for finer ones">Every line</option>
+      <option value="bar">Bar</option><option value="beat">Beat</option><option value="half">Half beat</option><option value="off">Off</option></select></label>
+    <span class="sh-sep"></span>
+    <button id="sh-marker" class="btn small" title="Drop a beat marker at the playhead (M). Tap M while the music plays to mark the beats."><svg class="ic"><use href="#i-flag"/></svg>Marker</button>
+    <button id="sh-scene" class="btn small" title="Keep the picture at the playhead as a scene: it stays on the lights">Save as scene</button>
+    <button id="sh-undo" class="btn small icon ghost" title="Undo (Ctrl+Z)"><svg class="ic"><use href="#i-undo"/></svg></button>
+    <button id="sh-redo" class="btn small icon ghost" title="Redo (Ctrl+Y)"><svg class="ic"><use href="#i-redo"/></svg></button>
+    <span class="sh-sep"></span>
+    <label class="sh-chk" title="Send the show to the real lights while it plays (off = preview on screen only)"><span class="switch"><input type="checkbox" id="sh-output" checked><span></span></span>Real lights</label>
+    <label class="sh-snap" title="Repeat part: the song part the playhead is in plays over and over (L); a show without song parts repeats as a whole. Repeat show: the whole show starts again at its end."><select id="sh-repeat" aria-label="Repeat">
+      <option value="off">No repeat</option><option value="part">Repeat part</option><option value="show">Repeat show</option></select></label>
+    <button id="sh-sync" class="btn small" title="Line the lights up with the music: a flash-and-click test for this device and for the server's music">Music sync…</button>
+    <span class="spacer"></span>
+    <button id="sh-dock" class="btn small hidden" title="Put the timeline back in the main window">Dock</button>
+    <input type="range" id="sh-zoom" min="0" max="1000" value="320" class="sh-zoom" title="Zoom (+ and −; Ctrl + mouse wheel zooms around the mouse)" aria-label="Zoom">
+    <button id="sh-fit" class="btn small" title="See the whole song">Fit</button>
+  </div>
+
+  <!-- the whole song in one strip, then the timeline, then the keys -->
+  <div class="sh-timeline">
+    <div class="sh-over-r"><div class="sh-over-h">Whole song</div>
+      <div class="sh-over" id="sh-over" title="Click or drag to jump anywhere in the song"><div class="sh-over-parts" id="sh-over-parts"></div><i class="sh-over-win" id="sh-over-win"></i><i class="sh-over-ph" id="sh-over-ph"></i></div></div>
+    <div class="sh-tl-body">
+      <div class="sh-heads" id="sh-heads"></div>
+      <div class="sh-headsplit" id="sh-headsplit" title="Drag to resize the track names"></div>
+      <div class="sh-scroll" id="sh-scroll"><div class="sh-canvas" id="sh-canvas"></div></div>
+    </div>
+    <div class="sh-hints" id="sh-hints"><span><kbd>Space</kbd> play</span><span><kbd>Double-click</kbd> add effect</span>
+      <span><kbd>Drag an edge</kbd> make longer or shorter</span><span><kbd>Del</kbd> delete</span><span><kbd>←</kbd> <kbd>→</kbd> move one bar</span>
+      <span><kbd>+</kbd> <kbd>−</kbd> zoom</span><span><kbd>L</kbd> repeat part</span><span><kbd>Ctrl Z</kbd> undo</span><span><kbd>Ctrl K</kbd> find an action</span></div>
+  </div>
+</main>
+
+<!-- Schedule: the week drawn evening by evening from the real automations and playlists, the rules with their switches,
+     the lights check, the show lists and the clock. Filled by automations.ts; the picked thing goes in the right-hand panel. -->
+<main id="view-automations" class="page autos-view hidden">
+  <div class="page-h">
+    <div><h1>Schedule</h1><p id="au-sub">What the lights do on their own.</p></div>
+    <div class="page-actions sc-hide-s">
+      <button id="pl-new" class="btn"><svg class="ic"><use href="#i-plus"/></svg>New show list</button>
+      <button class="btn" data-night>Show night</button>
+      <button id="au-new" class="btn primary"><svg class="ic"><use href="#i-plus"/></svg>New timed action</button>
+    </div>
+  </div>
+  <div id="pl-running" class="pl-running hidden"></div>
+  <div class="sc-grid">
+    <div class="sc-col">
+      <section class="card sc-week-card">
+        <div class="sc-card-h"><h2>This week, evening by evening</h2><span class="faint sc-hide-s">Click a block to see it</span></div>
+        <div class="sc-week" id="sc-week"></div>
+        <div class="sc-legend"><span><i class="lg-warm"></i>Lights on</span><span><i class="lg-show"></i>Shows playing</span>
+          <span><i class="lg-mk lg-check"></i>Lights check</span><span><i class="lg-mk lg-off"></i>Lights off</span>
+          <span><i class="lg-mk lg-sun"></i>Sunset</span></div>
+      </section>
+      <div class="sect-h"><h2>Rules</h2><span class="sc-h-r"><span class="faint" id="au-count"></span>
+        <button class="btn small" data-new="auto" title="New timed action"><svg class="ic"><use href="#i-plus"/></svg>New</button></span></div>
+      <div id="au-list" class="card sc-rules"></div>
+    </div>
+    <div class="sc-col sc-side">
+      <section class="card sc-card au-health" id="au-health"></section>
+      <section class="card sc-card">
+        <div class="sc-card-row"><h2>Show lists</h2><button class="btn small" data-night style="margin-left:auto">Show night</button><button class="btn small" data-new="pl" title="New show list"><svg class="ic"><use href="#i-plus"/></svg>New</button></div>
+        <div id="pl-list" class="sc-pls"></div>
+      </section>
+      <section class="card sc-card au-loc">
+        <div class="sc-card-row"><h2>Clock and sun</h2><button id="au-loc-open" class="btn small" title="Location is in Settings">Location…</button></div>
+        <div class="faint" id="au-clock"></div>
+        <div id="au-sun"></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<!-- Home: the evening at a glance. Filled by home.ts from the real lights, schedule, playlists and shows. -->
+<main id="view-home" class="page home-view">
+  <div class="page-h">
+    <div><h1 id="hm-hello">Hello</h1><p id="hm-date"></p></div>
+    <div class="page-actions hm-hide-s"><button class="btn" id="hm-open-shows"><svg class="ic"><use href="#i-shows"/></svg>Open show editor</button></div>
+  </div>
+  <section class="card hm-start hidden" id="hm-start" aria-label="Set up your display"></section>
+  <div class="home-grid">
+    <div class="hm-col">
+      <section class="card hm-now">
+        <div class="hm-stage">
+          <svg id="hm-svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid meet"></svg>
+          <span class="lp-cap" id="hm-cap">What the house is doing now</span>
+          <p class="lp-none hidden" id="hm-none">Place your lights on the Sets screen to see them on your house here.
+            <button class="btn small" data-go="house">Open Sets</button></p>
+        </div>
+        <div class="hm-now-b" id="hm-nowb"></div>
+      </section>
+      <div class="sect-h"><h2>Quick looks</h2><span class="faint">Sets the lights to a saved scene</span></div>
+      <div class="hm-looks" id="hm-looks"></div>
+      <div class="sect-h"><h2>At a glance</h2></div>
+      <div class="hm-mini" id="hm-mini"></div>
+    </div>
+    <div class="hm-col">
+      <section class="card hm-tonight">
+        <div class="hm-card-h"><h2>Tonight</h2><button class="btn small ghost" data-go="schedule">Edit schedule</button></div>
+        <div class="hm-tl" id="hm-tl"></div>
+      </section>
+    </div>
+    <div class="hm-col hm-col-in">
+      <div class="sect-h"><h2 id="hm-in-h">Inside</h2><button class="btn small ghost" data-go="lights">All lights</button></div>
+      <div id="hm-inside"></div>
+    </div>
+  </div>
+</main>
+
+<main id="view-lights" class="page lights-view hidden">
+  <div class="page-h">
+    <div><h1>Lights</h1><p>Drag a fader for brightness. Click a light to pick its color.</p></div>
+    <div class="page-actions">
+      <button id="btn-discover" class="btn"><svg class="ic"><use href="#i-search"/></svg>Find lights</button>
+      <button id="btn-add" class="btn"><svg class="ic"><use href="#i-plus"/></svg>Add by IP</button>
+    </div>
+  </div>
+  <div id="banner" class="banner hidden"></div>
+
+  <!-- the owner's house (their photo and traced lights from the House screen), lit the way the lights are now -->
+  <div class="lp-main">
+    <div class="lp-stage" id="lp-stage">
+      <svg id="lp-svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid meet"></svg>
+      <span class="lp-cap" id="lp-cap">Lights right now</span>
+      <div id="lp-views" class="views-bar hidden"></div>
+      <p class="lp-none hidden" id="lp-none">Place your lights on the <a href="#house">Sets</a> screen to see them on your house here.</p>
+    </div>
+    <div class="pads" id="pads" aria-label="Scenes"></div>
+  </div>
+  <div class="desk" id="desk"></div>
+
+  <!-- painting a scene: takes the screen over until it is saved or cancelled (scenes.ts) -->
+  <section id="sc-paint" class="sc-paint hidden" aria-labelledby="sp-title">
+    <div class="sp-head"><h2 id="sp-title">New scene</h2>
+      <input id="sp-name" placeholder="Name this scene" maxlength="60" aria-label="Scene name">
+      <span class="spacer"></span>
+      <button class="btn danger hidden" id="sp-delete">Delete</button>
+      <button class="btn" id="sp-cancel">Cancel</button>
+      <button class="btn" id="sp-try" title="Show it on the real lights before saving">Try on the real lights</button>
+      <button class="btn primary" id="sp-save">Save scene</button></div>
+    <div class="sp-tools">
+      <div class="sp-colors" id="sp-colors" role="group" aria-label="Color"></div>
+      <div class="seg" id="sp-brush" role="group" aria-label="Brush">
+        <button data-brush="one" class="on">Single lights</button><button data-brush="big">Big brush</button><button data-brush="run">Whole run</button></div>
+      <button class="btn small" id="sp-clear">Clear all</button></div>
+    <canvas id="sp-canvas" width="1160" height="400" aria-label="Your house: click or drag to paint"></canvas>
+    <div id="sp-views" class="views-bar hidden"></div>
+    <p class="lp-none-line hidden" id="sp-none">Place your lights on the <a href="#house">Sets</a> screen to paint them bulb by bulb. Until then each gets one color below.</p>
+    <p class="faint">Tick the lights this scene controls. The others are left as they are.</p>
+    <div class="sp-lights" id="sp-lights"></div>
+  </section>
+
+  <div id="empty" class="empty hidden">
+    <div class="empty-dot"></div>
+    <h2>No lights yet</h2>
+    <p>Click <b>Find lights</b> to search your network for WLED and Govee devices,<br>or add one by its IP address.</p>
+  </div>
+</main>
+
+</div>
+
+<aside class="insp app-insp" id="insp" hidden></aside>
+</div>
+
+<dialog id="dlg-cmd" class="cmd" aria-label="Find an action">
+  <input id="cmd-q" placeholder="Type what you want to do…" autocomplete="off" spellcheck="false">
+  <div class="cmd-l" id="cmd-l" role="listbox"></div>
+  <div class="cmd-f"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> do it</span><span><kbd>Esc</kbd> close</span></div>
+</dialog>
+
+<dialog id="dlg-add">
+  <form method="dialog">
+    <h3>Add a light by IP</h3>
+    <label>Type
+      <select name="kind"><option value="wled">WLED</option><option value="govee">Govee (LAN Control)</option>
+        <option value="tuya">Tuya / Smart Life (e.g. Novostella)</option></select>
+    </label>
+    <label>IP address <input name="ip" placeholder="192.168.1.50" required></label>
+    <div class="tuya-only hidden">
+      <label>Local key <input name="key" type="password" autocomplete="off" minlength="16" maxlength="16" spellcheck="false"></label>
+      <p class="sub">16 characters, from your own free Tuya IoT account: go to iot.tuya.com, link the Smart Life app, then Query Device Details → local_key.</p>
+      <label>Device ID (optional) <input name="tuya_id" autocomplete="off" spellcheck="false" placeholder="found by itself"></label>
+    </div>
+    <div class="dlg-actions"><button value="cancel" formnovalidate class="btn">Cancel</button><button value="ok" class="btn primary">Add</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-edit">
+  <form method="dialog">
+    <h3>Edit light</h3>
+    <label>Name <input name="name" required></label>
+    <label>Room <input name="room" list="room-list" required></label>
+    <datalist id="room-list"></datalist>
+    <div class="tuya-only hidden">
+      <label>Local key <input name="tuya_key" type="password" autocomplete="off" minlength="16" maxlength="16" spellcheck="false"></label>
+      <p class="sub tuya-key-hint"></p>
+    </div>
+    <div class="dlg-actions"><button value="cancel" formnovalidate class="btn">Cancel</button><button value="ok" class="btn primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-scene">
+  <form method="dialog">
+    <h3>Save scene</h3>
+    <p class="sub">Saves the current power, brightness, color and effect of every online light.</p>
+    <label>Name <input name="name" placeholder="e.g. Movie night" required></label>
+    <div class="dlg-actions"><button value="cancel" formnovalidate class="btn">Cancel</button><button value="ok" class="btn primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-settings" class="dlg-settings">
+  <div class="st-head"><h3>Settings</h3><button class="btn small" data-close>Close</button></div>
+
+  <section class="st-sec">
+    <div class="st-title">Location</div>
+    <p class="sub">For sunrise and sunset rules. To find your two numbers, press and hold on your house in your phone's map app.</p>
+    <div class="st-loc">
+      <label>Latitude <input id="st-lat" type="number" step="0.0001" min="-90" max="90" placeholder="e.g. 41.88"></label>
+      <label>Longitude <input id="st-lon" type="number" step="0.0001" min="-180" max="180" placeholder="e.g. -87.63"></label>
+      <button id="st-geo" class="btn small" title="Use this device's location">My location</button>
+      <button id="st-loc-save" class="btn small primary">Save</button>
+    </div>
+    <div class="sub" id="st-sun"></div>
+  </section>
+
+  <section class="st-sec">
+    <div class="st-title">Server music volume</div>
+    <p class="sub">The song coming out of the server during shows, show lists and timed actions (FM transmitter / speakers).
+      The editor has its own slider next to Play.</p>
+    <div class="st-volrow"><input type="range" id="st-volume" aria-label="Server music volume" min="0" max="150" step="5" value="100" class="knob">
+      <b id="st-volume-val">100%</b></div>
+  </section>
+
+  <section class="st-sec st-split">
+    <div><div class="st-title">Music sync</div>
+      <p class="sub">Lines the server's music (FM transmitter / speakers) up with the lights. Now: <b id="st-sync-val">–</b></p></div>
+    <button id="st-sync" class="btn small">Sync test…</button>
+  </section>
+
+  <section class="st-sec" data-brand="govee">
+    <div class="st-title">Govee cloud <span id="key-hint" class="sub"></span></div>
+    <p class="sub">Optional API key, for Govee lights without LAN Control and for Govee's built-in scenes.
+      Get one in the Govee Home app: Profile → Settings → Apply for API Key.</p>
+    <div class="st-key">
+      <input id="st-key" type="password" autocomplete="off" placeholder="Paste your Govee developer API key">
+      <button id="st-key-save" class="btn small primary">Save</button>
+      <button id="st-key-clear" class="btn small danger">Remove</button>
+    </div>
+    <p class="sub"><b>Tip:</b> For fast local control, turn on <b>LAN Control</b> for each Govee light in the Govee Home app (device → ⚙ settings).</p>
+  </section>
+
+  <section class="st-sec hidden" id="st-ignored-sec">
+    <div class="st-title">Ignored lights</div>
+    <p class="sub">Find lights skips these. Adding one by its address brings it back.</p>
+    <div id="st-ignored"></div>
+  </section>
+
+  <section class="st-sec st-split">
+    <div><div class="st-title">Backups</div>
+      <p class="sub">Everything is backed up once a day, 30 days back. Restore a show or download a copy.</p></div>
+    <button id="st-backups" class="btn small">Backups &amp; restore…</button>
+  </section>
+
+  <section class="st-sec">
+    <div class="st-title">Light show speed and timing</div>
+    <p class="sub">How many times a second each controller gets a new frame during a show. The House and Shows previews follow it too.
+      If one light reacts sooner than the rest, hold it back a few milliseconds so they all change together.</p>
+    <div id="st-ctl"></div>
+  </section>
+
+  <section class="st-sec">
+    <div class="st-title">How it's running</div>
+    <p class="sub">How long the server takes to draw each frame of a show (it has 1/60 of a second, 16.7 ms), and how many
+      requests have gone to the Govee cloud today (Govee allows a limited number a day).</p>
+    <div id="st-stats" class="sub"></div>
+  </section>
+</dialog>
+
+<dialog id="dlg-auto" class="dlg-auto">
+  <form method="dialog" id="au-form">
+    <h3 id="au-dlg-title">New timed action</h3>
+    <label>Name <input name="name" placeholder="e.g. Porch lights at sunset" required></label>
+    <div class="au-when">
+      <label>When
+        <select name="ttype"><option value="time">At a time</option><option value="sunset">At sunset</option><option value="sunrise">At sunrise</option></select>
+      </label>
+      <label class="au-time">Time <input name="time" type="time" value="18:00"></label>
+      <label class="au-offset hidden">Minutes <span class="au-offrow"><input name="offset" type="number" min="-240" max="240" step="5" value="0" aria-label="Minutes">
+        <select name="offsetdir" aria-label="Before or after"><option value="-1">before</option><option value="1">after</option></select></span></label>
+    </div>
+    <p id="au-sunhint" class="sub au-sunhint hidden"></p>
+    <div class="au-days" id="au-days"></div>
+    <div class="au-actions-head"><span>Then</span>
+      <select id="au-add-action" aria-label="Add an action"><option value="">+ Add action…</option><option value="power">Turn lights on / off</option>
+        <option value="scene">Apply a scene</option><option value="show">Play a show</option><option value="playlist">Play a show list</option>
+        <option value="stop_show">Stop the show / show list</option></select>
+    </div>
+    <div id="au-actions" class="au-actions"></div>
+    <p id="au-form-err" class="au-form-err"></p>
+    <div class="dlg-actions"><button value="cancel" formnovalidate class="btn">Cancel</button><button value="ok" class="btn primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-pl" class="dlg-auto">
+  <form method="dialog" id="pl-form">
+    <h3 id="pl-dlg-title">New show list</h3>
+    <label>Name <input name="name" placeholder="e.g. Show night" required></label>
+    <div class="au-actions-head"><span>Shows, in order</span>
+      <select id="pl-add"><option value="">+ Add a show…</option></select></div>
+    <div id="pl-items" class="pl-items"></div>
+    <div class="au-grid" style="margin-top:12px">
+      <label class="lt-check"><input type="checkbox" name="loop" checked> Repeat the list</label>
+      <label class="lt-check"><input type="checkbox" name="shuffle"> Shuffle</label>
+    </div>
+    <div class="au-when" style="margin-top:10px">
+      <label>Pause between shows (sec) <input name="gap" type="number" min="0" max="600" step="1" value="10"></label>
+      <label>Show to play in the pause <select name="intermission"></select></label>
+    </div>
+    <label>When it's over (end of list or stop time) <select name="end"></select></label>
+    <p id="pl-form-err" class="au-form-err"></p>
+    <div class="dlg-actions"><button value="cancel" formnovalidate class="btn">Cancel</button><button value="ok" class="btn primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-sh" class="dlg-sh"><div id="dlg-sh-body"></div></dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="update-bar" class="update-bar hidden" role="status">
+  <span>Showstopper was updated. Reload to get the new version.</span>
+  <button class="btn small primary" id="update-reload">Reload</button>
+  <button class="btn small ghost" id="update-later" aria-label="Not now">Later</button>
+</div>
+<!-- the beta (the rebuild, on its own port) has borrowed a set: this version leaves its lights alone (PLAN-REBUILD.md 5a) -->
+<div id="beta-bar" class="update-bar beta-bar hidden" role="status">
+  <span id="beta-text"></span>
+  <button class="btn small" id="beta-back">Take it back now</button>
+</div>
+<!-- the beta's own controls: only the beta's server (the rebuild, :8081) reports them, never today's version -->
+<details id="rebuild-bar" class="rebuild-bar hidden">
+  <summary id="rebuild-sum">Beta</summary>
+  <p id="rebuild-text" class="sub"></p>
+  <div id="rebuild-sets" class="rebuild-sets"></div>
+  <button class="btn small ghost" id="rebuild-refresh">Start over from today's data</button>
+</details>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

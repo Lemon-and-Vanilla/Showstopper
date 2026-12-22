@@ -1,0 +1,17 @@
+{
+  "name": "light-controller-web",
+  "private": true,
+  "type": "module",
+  "description": "Browser side of Showstopper: built by Vite into static/, which the Python server serves.",
+  "scripts": {
+    "dev": "vite",
+    "check": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "test:e2e": "sh tests/e2e/run.sh"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6"
+  }
+}

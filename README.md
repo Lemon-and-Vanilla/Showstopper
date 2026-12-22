@@ -7,8 +7,9 @@ shared show engine and the PC program. The server's own code lives on the server
 | Folder | What it is | Who changes it |
 |---|---|---|
 | `engine/` | The show engine in Rust: turns a show into the color of every bulb at every moment, exactly like the server | The server agent (ask for changes in `PC-REQUESTS.md`) |
-| `docs/PLAN.md` | The plan, in plain words: stages, decisions, rules | Updated by both, with the owner |
-| `docs/PC-LINK.md` | How the PC program and the server talk (house shows on the PC, online/offline) | Agreed by both |
+| `web/` | The screens (TypeScript), the same ones the server shows; see `docs/SCREENS.md` | The server agent |
+| `docs/PLAN.md` | The plan, in plain words: stages, decisions, rules | The server agent, with the owner |
+| `docs/PC-LINK.md` | How the PC program and the server talk (house shows on the PC, online/offline) | The server agent, agreed by both |
 | `tools/pc_client.py` | A stand-in PC that follows the server's shows and prints them (Python, no installs) | The server agent |
 | `pc/` (to come) | The tray program (Tauri) | The Windows agent |
 
@@ -19,6 +20,13 @@ Needs Rust (rustup). On Windows also Visual Studio Build Tools with "Desktop dev
     cd engine
     cargo build --release
     cargo test
+
+## Build the screens
+
+Needs Node 22.
+
+    npm ci
+    npm run build
 
 ## For an agent
 

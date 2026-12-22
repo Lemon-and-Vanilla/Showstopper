@@ -12,6 +12,7 @@ files it points to.
   if OpenRGB lacks a device).
 - `docs/PC-LINK.md`: how the PC and the server talk (stage 8). The server side is built on the beta;
   `tools/pc_client.py` is a working stand-in for your side of it.
+- `docs/SCREENS.md`: the web screens (`web/`), how to build them and what they ask the server for.
 - `engine/`: the Rust engine (`showstopper-engine`). It turns a show into colors, bit for bit like the server.
 
 ## Rules
@@ -20,9 +21,11 @@ files it points to.
   dependency); if you need a change, ask for it (through the owner, or a note in `PC-REQUESTS.md`), don't change it in
   your copy. Keep the engine building on Windows (checked from the server on 2026-12-21 with
   `--target x86_64-pc-windows-gnu`); tell us if it doesn't with the MSVC toolchain.
+- **Yours to edit:** `pc/` and `PC-REQUESTS.md`. `engine/`, `web/`, `docs/`, `tools/`, this brief and the web build files
+  are copied from the server and overwritten on every update. Pull before you push; never force-push.
 - **Never send firmware or "save to device" commands** to any device. Color commands only.
 - Ask the owner before installing system software beyond the toolchain, and before anything that touches the BIOS.
-- No keys, passwords or personal details in the repo; it may go public for friends one day.
+- No keys, passwords or personal details in the repo: it is public.
 - The owner keeps notes in an **Obsidian vault** on the PC. Ask where it is, and put a copy of each plain-words report
   there (a Showstopper folder, plain Markdown) as well as in the repo.
 - Plain words to the owner. Product questions to them, code questions decided yourself.

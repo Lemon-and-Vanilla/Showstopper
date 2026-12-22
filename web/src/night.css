@@ -1,0 +1,59 @@
+/* The Show night box (night.ts). Colours and sizes come from style.css. */
+dialog.sn { width: min(1180px, 96vw); max-height: 92vh; padding: 0; overflow: auto; }
+.sn-h { display: flex; justify-content: space-between; align-items: center; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); }
+dialog .sn-h h3 { margin: 0; }
+.sn-cols { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); align-items: start; }
+.sn-col { min-width: 0; }
+.sn-col + .sn-col { border-left: 1px solid var(--line); align-self: stretch; }
+.sn-sec { display: grid; gap: var(--s3); padding: var(--s4); align-content: start; }
+.sn-sec + .sn-sec { border-top: 1px solid var(--line); }
+dialog.sn label { margin: 0; }
+dialog.sn input[type=time], dialog.sn input[type=number] { background: var(--field); border: 1px solid var(--border-strong); border-radius: var(--r-sm); padding: 6px 9px; }
+.sn-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+.sn .hidden { display: none; }
+.sn-sh { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r); padding: 4px 4px 4px 10px; margin-bottom: 4px; }
+.sn-sh > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sn-mv { display: flex; gap: 4px; flex: none; }
+.sn-days { display: flex; gap: 6px; flex-wrap: wrap; }
+.sn-days input { position: absolute; opacity: 0; width: 1px !important; }
+.sn-days span { display: inline-block; padding: 4px 8px; border-radius: var(--r); background: var(--field); border: 1px solid var(--line); cursor: pointer;
+  font-size: 12px; color: var(--ink2); user-select: none; }
+.sn-days input:checked + span { background: var(--sel-bg); border-color: var(--sel); color: var(--ink); }
+.sn-days input:focus-visible + span { box-shadow: var(--focus-ring); }
+.sn-say { background: var(--surface); border-left: 3px solid var(--sel); padding: 10px 12px; border-radius: var(--r); }
+#sn-notes { display: grid; gap: var(--s2); }
+#sn-notes:empty { display: none; }
+#sn-notes p { margin: 0; color: var(--ink2); font-size: 12px; }
+#sn-notes .btn { margin-top: 4px; }
+#sn-notes p.sn-bad, .sn-bad { color: var(--warning); }
+.sn-err { color: var(--danger); margin: 0; }
+.sn-err:empty { display: none; }
+.sn-btns { display: flex; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; }
+dialog.sn .btn[disabled] { cursor: default; }
+.sn-row { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+.sn-short { justify-content: flex-start; }
+.sn-line { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: var(--s2); align-items: center; }
+#sn-rows { display: grid; gap: 4px; }
+.sn-line > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); font-size: 12px; }
+.sn-bar { position: relative; height: 14px; background: var(--surface); border-radius: var(--r); }
+.sn-bar i { position: absolute; top: 0; bottom: 0; }
+.sn-bar i.on, .sn-legend i.on { background: #7a5a2c; }
+.sn-bar i.show, .sn-legend i.show { background: var(--accent-hover); }
+.sn-main .sn-bar { height: 34px; }
+.sn-block { position: absolute; top: 0; bottom: 0; background: var(--accent-hover); border: 1px solid var(--sel); border-radius: var(--r); cursor: grab; touch-action: none; }
+.sn-block:active { cursor: grabbing; }
+.sn-block i { position: absolute; top: 0; bottom: 0; right: 0; width: 12px; cursor: ew-resize; border-right: 4px double var(--on-accent); }
+#sn-hours { position: relative; height: 16px; font-size: 11px; color: var(--ink3); }
+#sn-hours span { position: absolute; white-space: nowrap; }
+.sn-legend { display: flex; gap: var(--s4); font-size: 12px; color: var(--ink2); }
+.sn-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+#sn-warn:empty { display: none; }
+.sn-warn { display: grid; gap: var(--s2); justify-items: start; border: 1px solid var(--warning); border-radius: var(--r2); padding: 10px 12px; }
+dialog.sn .sn-offat { display: flex; align-items: center; gap: var(--s2); }
+dialog.sn .sn-offat input { width: auto; }
+@media (max-width: 860px) {
+  .sn-cols { grid-template-columns: minmax(0, 1fr); }
+  .sn-col + .sn-col { border-left: 0; border-top: 1px solid var(--line); }
+  .sn-line { grid-template-columns: 110px minmax(0, 1fr); }
+}
