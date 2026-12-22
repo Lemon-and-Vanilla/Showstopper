@@ -248,8 +248,9 @@ const painters = new WeakMap();
 /** Every canvas on the page that moves: `draw(canvas, seconds)`, 15 times a second while it can be seen */
 const moving = (cv, draw) => { cv.setAttribute("data-moves", ""); painters.set(cv, draw); return cv; };
 const film = (name) => moving(html("canvas", { ariaHidden: "true" }), (cv, t) => drawBulbs(cv, filmAt(name, t)));
+const still = matchMedia("(prefers-reduced-motion: reduce)");
 function drawMoving() {
-  const t = performance.now() / 1000;
+  const t = still.matches ? 1.5 : performance.now() / 1000; // one picture of it for who asked Windows for less motion
   document.querySelectorAll("canvas[data-moves]").forEach((cv) => {
     const at = cv.getBoundingClientRect();
     if (at.bottom > 0 && at.top < innerHeight) painters.get(cv)?.(cv, t);

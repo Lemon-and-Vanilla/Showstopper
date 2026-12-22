@@ -27,7 +27,7 @@
 </section>
 
 <h2>Whole-desk looks</h2>
-<p class="note">Everything as it is now, saved under one name: every light's colors, effects and music settings, and the mode. Switching looks replaces the designs on the lights, so save those first. You can also switch looks from the icon by the clock.</p>
+<p class="note">Everything as it is now, saved under one name: every light's colors, effects and music settings, and the mode. A design of yours that a look replaces is kept under Saved designs on Devices. You can also switch looks from the icon by the clock.</p>
 <div class="cards" id="saved"></div>
 <button class="btn" id="saveLook">Save the desk as it is now</button>
 
@@ -46,7 +46,10 @@
 
 <script>
 const pc = (path, body) => api("pc/" + path, body);
-const fail = (e) => { $("#status").textContent = e.message; };
+let told = 0;
+/** Something to read: it stays a while before the usual line comes back */
+const tell = (words) => { $("#status").textContent = words; told = performance.now() + 7000; };
+const fail = (e) => tell(e.message);
 let last = {}, lights = [], desk = null, looks = [], palettes = [], lookKey = "", toneKey = "";
 
 // ---- the little desks
@@ -92,7 +95,7 @@ function show(s) {
   // what was typed stays until it's saved
   for (const [box, text] of [[$("#apps"), s.music_apps.join(", ")], [$("#server"), s.server]]) if (document.activeElement !== box && box.value === box.defaultValue) box.value = box.defaultValue = text;
   if (document.activeElement !== $("#away")) $("#away").replaceChildren(...[...new Set([...AWAY, s.away])].sort((a, b) => a - b).map((m) => html("option", { value: m, textContent: minutes(m), selected: m === s.away })));
-  $("#status").textContent = (s.playing ? "A show is playing. " : "") + (s.openrgb ? "Connected to OpenRGB." : "OpenRGB isn't running, so the keyboard and fan can't be changed.")
+  if (performance.now() > told) $("#status").textContent = (s.playing ? "A show is playing. " : s.house_show ? "A house show is playing on the lights. Modes come back after it. " : "") + (s.openrgb ? "Connected to OpenRGB." : "OpenRGB isn't running, so the keyboard and fan can't be changed.")
     + (s.server ? (s.server_online ? " Connected to the house." : " No connection to the server.") : "");
   $("#mouse").hidden = !s.mouse;
   $("#mouseName").textContent = s.mouse || "";
@@ -123,7 +126,7 @@ function showSaved(s) {
     const mode = { screen: "Immersive", music: "Music" }[k.mode] || "Your colors";
     const scene = (cv, t) => k.mode === "off" ? drawDesk(cv, lights, (l, b) => resting(l, { painted: false, ...k.idle[l.id] }, k.desk_fx, t)(b))
       : k.mode === "music" ? drawDesk(cv, lights, (l, b) => fromFilm("look:" + (k.idle[l.id]?.music || l.music), l, b, t)) : SCENES[k.mode]?.(cv, t);
-    const card = pickCard("saved " + k.id, k.name, mode, scene, false, () => (k.mode === "off" || !last.playing || confirm("This will stop the show.")) && pc("looks/" + k.id, {}).then((x) => { show(x); $("#status").textContent = `${k.name} is on.`; return pc("devices").then(showLooks); }).catch(fail));
+    const card = pickCard("saved " + k.id, k.name, mode, scene, false, () => (k.mode === "off" || !last.playing || confirm("This will stop the show.")) && pc("looks/" + k.id, {}).then((x) => { show(x); tell(`${k.name} is on.`); return pc("devices").then(showLooks); }).catch(fail));
     card.removeAttribute("aria-pressed");
     return html("div", {}, card, html("div", { className: "row", style: "margin-top:6px" }, button("rename " + k.id, "Rename", async () => { const name = await askName("Rename this look", k.name); if (name) put1({ rename: k.id, name }); }),
       button("remove " + k.id, "Remove", () => confirm(`Remove the look ${k.name}?`) && put1({ remove: k.id }))));
@@ -135,9 +138,10 @@ $("#saveApps").onclick = () => pc("settings", { music_apps: $("#apps").value.spl
 $("#saveServer").onclick = () => pc("settings", { server: $("#server").value.trim() }).then(saved("#server"), fail);
 $("#saveMouse").onclick = () => {
   if (!confirm("This writes the color into the mouse's memory, along with its other settings such as DPI. Changing it now and then is fine. If the mouse feels different afterward, set its DPI again in its own app. Save it?")) return;
-  pc("mouse", { color: $("#mouseColor").value }).then(() => { $("#status").textContent = "Sent to the mouse."; }, fail);
+  pc("mouse", { color: $("#mouseColor").value }).then(() => tell("Sent to the mouse."), fail);
 };
 $("#listShows").onclick = () => pc("house/shows").then((list) => {
+  if (!list.length) return $("#shows").replaceChildren(html("li", { textContent: "There are no shows in the house." }));
   $("#shows").replaceChildren(...list.map((s) => {
     const b = html("button", { className: "btn small", textContent: "Copy" });
     const copy = (replace) => {
@@ -152,8 +156,8 @@ $("#listShows").onclick = () => pc("house/shows").then((list) => {
     b.onclick = () => copy(false);
     return html("li", {}, b, " " + s.name);
   }));
-}, fail);
-const refresh = () => Promise.all([pc("settings").then(show), pc("devices").then(showLooks), pc("shelf").then(showSaved)]).catch(fail);
+}, (e) => $("#shows").replaceChildren(html("li", { textContent: e.message })));
+const refresh = () => Promise.all([pc("settings").then(show), pc("devices").then(showLooks), pc("shelf").then(showSaved)]).catch((e) => { $("#status").textContent = e.message; });
 refresh();
 setInterval(refresh, 3000);
 </script>

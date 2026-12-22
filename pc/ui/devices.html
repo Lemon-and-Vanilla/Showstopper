@@ -24,7 +24,8 @@
 <script>
 const board = $("#board");
 const say = (words) => { $("#hint").textContent = words; };
-const fail = (e) => say(e.message);
+let told = 0;
+const fail = (e) => { say(e.message); told = performance.now() + 7000; }; // it stays a while before the hint comes back
 let lights = [], mode = "off", test = null, desk = null, id = null, live = false, frame = {}, undo = [], redo = [], effects = [], shelf = { palettes: [], designs: [], looks: [] };
 let tool = "brush", size = "one", mirror = false, brush = "#ff0000", part = "Everything", tab = "colors", span = "one";
 let grad = { colors: [...PALETTES[1][1]], sharp: false, repeat: "once" }, ends = null, last = "";
@@ -102,12 +103,15 @@ function keep(change, which = id) {
   saving = saving.then(() => api("pc/devices", { id: which, ...change })).then((s) => { if (mine === edits && !painting) take(s); return true; }, (e) => { fail(e); last = ""; return false; });
   return saving;
 }
+let allowed = null; // the light whose hidden design may go: the question can swallow the drag that it was asked for
 /** A design hidden by picking one color elsewhere is replaced only if the owner says so */
 function mayPaint() {
   const l = light();
   if (!l) return false;
-  if (!l.design || l.painted) return true;
+  if (l.painted) allowed = null;
+  if (!l.design || l.painted || allowed === l.id) return true;
   if (!confirm("This replaces the design you made for this device before. To get that one back instead, press Cancel, then Bring back my design.")) return false;
+  allowed = l.id;
   return true;
 }
 const remember = () => { undo.push([...light().px]); if (undo.length > 100) undo.shift(); redo = []; };
@@ -200,7 +204,7 @@ function drawEnds() {
 /** The gradient's colors or kind changed: one that is still on the picture changes with it */
 function regrad(change) {
   Object.assign(grad, change);
-  if (ends && !live) { remember(); lay(); drawEnds(); saveDesign(); }
+  if (ends && !live && mayPaint()) { remember(); lay(); drawEnds(); saveDesign(); }
   panel();
 }
 const WAYS = {
@@ -300,14 +304,15 @@ board.onkeydown = (e) => {
   } else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!other(shapes[at].i) && !live && tool === "brush") fillWith([...covered(shapes[at].i)], () => brush); }
 };
 function step(from, to) {
-  const px = from.pop();
-  if (!px || !light()) return;
+  if (!from.length || !light() || !mayPaint()) return;
+  const px = from.pop(), key = document.activeElement?.dataset.key;
   to.push([...light().px]);
   ends = null;
   drawEnds();
   light().px = px;
   paint();
   tools();
+  if (!from.length && (key === "undo" || key === "redo")) document.querySelector(`[data-key=${key === "undo" ? "redo" : "undo"}]`).focus(); // a button that is off can't hold it
   keep({ px });
 }
 addEventListener("keydown", (e) => {
@@ -470,7 +475,7 @@ const TABS = {
     if (round) parts.push(section("Match the real one", html("p", { className: "note", textContent: "Paint one light. If a different one lights up, turn the picture until they match." }),
       html("div", { className: "btns" }, button("less", "Turn ↺", () => turn(1)), button("more", "Turn ↻", () => turn(-1)), button("flip", "Other way round", () => keep({ flip: !l.flip }), { "aria-pressed": l.flip }))));
     if (l.header) {
-      const count = put(html("input", { type: "number", min: 1, max: 120, value: l.leds }), "leds");
+      const count = put(html("input", { type: "number", min: 1, max: 120, value: l.leds, ariaLabel: "Number of lights on it" }), "leds");
       count.onchange = () => +count.value > 0 && api("pc/settings", { light: l.id, leds: +count.value }).then(() => setTimeout(() => load().catch(fail), 1500), fail);
       parts.push(section("Number of lights on it", count));
     }
@@ -511,7 +516,7 @@ function askMixes(l) {
       mixes = Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { ...v, frames: v.frames.map(colorsIn) }]));
       mixesFor = about;
       sayMix();
-    }, () => { mixesAsked = ""; });
+    }, () => { if (about === mixesAsked) mixesAsked = ""; });
   }
   sayMix();
 }
@@ -520,7 +525,7 @@ function sayMix() {
   const p = document.querySelector('[data-key="blend warning"]'), t = light()?.typing;
   if (!p || !t) return;
   const way = t.blend || "normal", part = mixesFor === mixesAsked ? mixes[way]?.shows ?? 1 : 1;
-  const words = part >= .9 ? "" : (part < .02 ? "You won't see this on your design. " : `You'll only see this on ${part < .5 ? "some" : "part"} of your keys. `) + ((t.strength ?? 1) < .3 ? "The strength is also low. " : "") + BLENDS[way][2];
+  const words = part >= .9 ? "" : (part < .02 ? "You won't see this on your design. " : `You'll only see this on ${part < .5 ? "some" : "part"} of your keys. `) + ((t.strength ?? 1) < .3 ? "The strength is low." : t.kind === "heat" ? "Try another way of mixing, or a different design." : BLENDS[way][2]);
   p.hidden = !words;
   if (p.textContent !== words) p.textContent = words;
 }
@@ -534,6 +539,7 @@ function fillPanel() {
   drawMoving();
 }
 function hint() {
+  if (performance.now() < told) return;
   const busy = { screen: "Immersive mode is on", music: "Music lights are on" }[mode], how = { brush: "Pick a color, then click or drag over the lights.", line: "Drag from one point to another: the gradient runs between them. Drag the dots to adjust it.", circle: "Drag from the middle outward. Drag the dots to adjust it.", pick: "Click a light to pick up its color." }[tool];
   say(live ? "This is what the light shows right now." : `${busy ? `${busy}, so your design shows when it's off. ` : ""}${how}${tool === "pick" ? "" : " It saves by itself."}`);
 }
@@ -554,8 +560,8 @@ function take(s) {
 }
 /** Asked in turn with the changes, so an old answer can't undo a newer one */
 function load() {
-  let asked;
-  const got = saving.then(() => { asked = edits; return api("pc/devices"); }).then((s) => { if (asked === edits && !painting) take(s); });
+  const asked = edits; // a change made while this waits its turn is newer than what it brings
+  const got = saving.then(() => api("pc/devices")).then((s) => { if (asked === edits && !painting) take(s); });
   saving = got.catch(() => {});
   return got;
 }

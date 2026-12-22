@@ -93,11 +93,13 @@ function draggable(node, l, which) {
   };
   const send = async (handles, save) => Object.assign(l, await api("pc/place", { id: l.id, handles, save }));
   node.onpointerdown = (e) => {
+    if (e.button) return;
     e.preventDefault();
     const start = at(e), from = l.handles;
     let busy = false, moved = false;
     const go = (ev) => { const p = at(ev); return shift(from, p.x - start.x, p.y - start.y); };
     const onMove = (ev) => {
+      if (!ev.buttons) return end(ev); // it was let go where this page couldn't see it
       moved = true;
       if (busy) return;
       busy = true;
