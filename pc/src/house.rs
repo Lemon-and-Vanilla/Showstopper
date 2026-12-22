@@ -48,7 +48,7 @@ fn analysis_of(base: &str, id: &str) -> Option<Value> {
 /// The PC's lights as they are drawn here, for the house to add to its own list (docs/PC-LINK.md)
 fn drawings(layout: &Value, ids: &[String]) -> Vec<Value> {
     let ours = |f: &&Value| f["deviceId"].as_str().is_some_and(|d| ids.iter().any(|i| i == d));
-    let keep = ["id", "name", "deviceId", "type", "count", "perLight", "size", "points", "segCounts"];
+    let keep = ["id", "name", "deviceId", "type", "count", "perLight", "size", "points", "segCounts", "handles"];
     layout["fixtures"].as_array().into_iter().flatten().filter(ours)
         .map(|f| Value::Object(keep.iter().filter(|k| !f[**k].is_null()).map(|k| (k.to_string(), f[*k].clone())).collect()))
         .collect()
@@ -57,11 +57,15 @@ fn drawings(layout: &Value, ids: &[String]) -> Vec<Value> {
 /// What a "play" answer asks for, ready to draw. `gap`: the server's clock minus ours, ms.
 fn joined(base: &str, answer: &Value, gap: f64) -> Option<Play> {
     let id = safe_id(&answer["show_id"])?;
-    let show = get(base, &format!("/api/shows/{id}"))?;
+    // as it is playing, unsaved edits included; an older server only has it as it was saved
+    let show = get(base, &format!("/api/pc/show/{id}")).or_else(|| get(base, &format!("/api/shows/{id}")))?;
     let analysis = analysis_of(base, id);
+    // a show can be limited to rooms: the same list of rooms as the server's
+    let rooms = get(base, "/api/devices")?["devices"].as_array()?.iter()
+        .filter_map(|d| Some((d["id"].as_str()?.to_string(), json!(d["room"].as_str().filter(|r| !r.is_empty()).unwrap_or("Other"))))).collect();
     let layout = get(base, "/api/layout")?;
     let groups = get(base, "/api/groups")?.as_array().cloned().unwrap_or_default();
-    let mut play = Play::new(show, &layout, &groups, analysis.as_ref()).ok()?;
+    let mut play = Play::new(show, &layout, &groups, analysis.as_ref(), Some(&rooms)).ok()?;
     set_clock(&mut play, answer, gap);
     Some(play)
 }
@@ -102,16 +106,19 @@ fn follow(app: &App, base: &str) -> Option<()> {
     lock(&app.state).server_online = true;
     let since = Instant::now();
     let mut state = Value::Null;
-    let mut shown: Option<(String, u64)> = None;
+    let mut shown: Option<(String, u64, u64)> = None;
     while since.elapsed() < Duration::from_secs(240) {
         // new settings, or lights that appeared since the hello: start over
         let now = server(&lock(&app.store));
         if now.as_deref() != Some(base) || light_ids(app) != ids {
             return Some(());
         }
-        let answer = post(base, "/api/pc/next", &json!({"name": NAME, "state": state}), 30).ok()?;
+        let Ok(answer) = post(base, "/api/pc/next", &json!({"name": NAME, "state": state}), 30) else {
+            std::thread::sleep(Duration::from_millis(300));
+            return Some(()); // say hello again at once; the show plays on by its own clock unless that fails too
+        };
         if answer["do"] == "play" {
-            let which = (answer["show_id"].as_str().unwrap_or("").to_string(), answer["rev"].as_u64().unwrap_or(0));
+            let which = (answer["show_id"].as_str().unwrap_or("").to_string(), answer["rev"].as_u64().unwrap_or(0), answer["edits"].as_u64().unwrap_or(0));
             let mut st = lock(&app.state);
             match st.house.as_mut().filter(|_| shown.as_ref() == Some(&which)) {
                 Some(play) => set_clock(play, &answer, gap),
@@ -119,7 +126,14 @@ fn follow(app: &App, base: &str) -> Option<()> {
                     drop(st);
                     let play = joined(base, &answer, gap);
                     st = lock(&app.state);
+                    let ok = play.is_some();
                     st.house = play;
+                    if !ok {
+                        drop(st);
+                        std::thread::sleep(Duration::from_secs(1));
+                        state = Value::Null; // ask again, instead of waiting for a change
+                        continue;
+                    }
                     shown = Some(which);
                 }
             }
@@ -135,10 +149,12 @@ fn follow(app: &App, base: &str) -> Option<()> {
 pub fn run(app: Arc<App>) {
     std::thread::spawn(move || loop {
         let base = server(&lock(&app.store));
-        let ok = base.is_some_and(|b| follow(&app, &b).is_some());
+        let ok = base.as_ref().is_some_and(|b| follow(&app, b).is_some());
         if !ok {
+            // with no lights to say hello with, the server may still be there
+            let there = light_ids(&app).is_empty() && base.is_some_and(|b| get(&b, "/api/version").is_some());
             let mut st = lock(&app.state);
-            st.server_online = false;
+            st.server_online = there;
             st.house = None;
             drop(st);
             std::thread::sleep(Duration::from_secs(3));
@@ -478,7 +494,7 @@ mod tests {
     #[test]
     fn the_house_gets_only_our_lights_and_only_what_it_asks_for() {
         let layout = json!({"fixtures": [{"id": "f", "deviceId": "pc-x", "count": 2, "handles": [[0, 0]], "points": [[0, 0], [1, 0]]}, {"id": "g", "deviceId": "gone"}]});
-        assert_eq!(drawings(&layout, &["pc-x".into()]), [json!({"id": "f", "deviceId": "pc-x", "count": 2, "points": [[0, 0], [1, 0]]})]);
+        assert_eq!(drawings(&layout, &["pc-x".into()]), [json!({"id": "f", "deviceId": "pc-x", "count": 2, "handles": [[0, 0]], "points": [[0, 0], [1, 0]]})]);
     }
 
     #[test]
@@ -496,7 +512,7 @@ mod tests {
     fn server_times_become_show_positions() {
         let layout = json!({"fixtures": [{"id": "f", "deviceId": "pc-x", "count": 2, "points": [[0, 0], [1, 0]]}]});
         let show = json!({"id": "s", "duration": 100, "clips": [{"id": "c", "track": "all", "start": 0, "dur": 100, "effect": "solid"}]});
-        let mut play = Play::new(show, &layout, &[], None).unwrap();
+        let mut play = Play::new(show, &layout, &[], None, None).unwrap();
         let gap = 5000.0; // the server's clock is 5 s ahead of ours
         set_clock(&mut play, &json!({"start_ms": now_ms() + 5000 - 30_000, "loop": true, "part": null}), gap);
         assert!((play.from - 30.0).abs() < 0.1 && play.looping && play.part.is_none());

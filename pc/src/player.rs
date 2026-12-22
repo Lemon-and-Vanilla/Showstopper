@@ -28,8 +28,8 @@ pub struct Play {
 }
 
 impl Play {
-    pub fn new(show: Value, layout: &Value, groups: &[Value], analysis: Option<&Value>) -> Result<Play, String> {
-        let ids = show_lights(&show, layout, groups, None).map_err(|e| e.0)?;
+    pub fn new(show: Value, layout: &Value, groups: &[Value], analysis: Option<&Value>, rooms: Option<&HashMap<String, Value>>) -> Result<Play, String> {
+        let ids = show_lights(&show, layout, groups, rooms).map_err(|e| e.0)?;
         let geom = Geometry::new(layout, groups, None, Some(&ids)).map_err(|e| e.0)?;
         let targets = geom
             .fixtures
@@ -208,9 +208,10 @@ impl App {
         let State { local, house, live_source, lights, .. } = &mut *st;
         let mut out: Colors = lights.iter().map(|l| (l.id.clone(), idle_colors(&idle, l))).collect();
         let now = Instant::now();
-        for slot in [local, house] {
+        for (slot, theirs) in [(local, false), (house, true)] {
             let Some(play) = slot else { continue };
-            match play.position(now) {
+            // a house show past its end holds its last picture: the server says "stop" or what comes next in a moment
+            match play.position(now).or(theirs.then(|| play.duration() - 0.001)) {
                 None => *slot = None,
                 Some(t) if play.output => match play.colors(t) {
                     Ok(c) => c.into_iter().filter(|(id, _)| out.contains_key(id)).collect::<Vec<_>>().into_iter().for_each(|(id, px)| {
@@ -330,6 +331,9 @@ impl App {
                 }
                 // a still picture is sent again every second: keyboards fall back to their own look otherwise
                 if sent.get(&d.index).is_none_or(|(last, at)| *last != out || at.elapsed() > Duration::from_secs(1)) {
+                    if client.list_changed()? {
+                        break; // the numbers may belong to other devices now: look again before painting
+                    }
                     client.paint(d, &out)?;
                     sent.insert(d.index, (out, Instant::now()));
                 }
@@ -361,7 +365,7 @@ mod tests {
     fn play(dur: f64) -> Play {
         let layout = json!({"fixtures": [{"id": "pc-x", "deviceId": "pc-x", "type": "string", "count": 4, "points": [[0, 0], [100, 0]]}]});
         let show = json!({"id": "s", "duration": dur, "clips": [{"id": "c", "track": "all", "start": 0, "dur": dur, "effect": "solid", "params": {"color": "#00ff00"}}]});
-        Play::new(show, &layout, &[], None).unwrap()
+        Play::new(show, &layout, &[], None, None).unwrap()
     }
 
     #[test]

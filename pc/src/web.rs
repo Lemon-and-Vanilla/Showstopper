@@ -188,7 +188,7 @@ fn play(app: &App, body: &Value) -> Reply {
         let (l, g) = layout_of(&store);
         (l, g, store.data["analysis"].get(show["id"].as_str().unwrap_or("")).cloned())
     };
-    match Play::new(show, &layout, &groups, analysis.as_ref()) {
+    match Play::new(show, &layout, &groups, analysis.as_ref(), None) {
         Ok(mut p) => {
             p.from = body["t"].as_f64().unwrap_or(0.0);
             p.looping = body["loop"] == true;
@@ -222,7 +222,7 @@ fn draw(app: &App, body: &Value) -> Reply {
         let (l, g) = layout_of(&store);
         (l, g, store.data["analysis"].get(body["show"]["id"].as_str().unwrap_or("")).cloned())
     };
-    let mut p = match Play::new(body["show"].clone(), &layout, &groups, analysis.as_ref()) {
+    let mut p = match Play::new(body["show"].clone(), &layout, &groups, analysis.as_ref(), None) {
         Ok(p) => p,
         Err(e) => return fail(400, &e),
     };
