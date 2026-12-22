@@ -47,7 +47,7 @@ fn main() {
     loop {
         let counts = lock(&app.store).data["settings"]["zones"].as_object().cloned().unwrap_or_default();
         let mut all = lights::lights(&devices, &counts);
-        let leds = counts.get(govee::LIGHT).and_then(|n| n.as_u64()).unwrap_or(20) as usize;
+        let leds = counts.get(govee::LIGHT).and_then(|n| n.as_u64()).unwrap_or(20).min(120) as usize;
         all.push(lights::PcLight { id: govee::LIGHT.into(), name: "Pretend backlight".into(), device: lights::OFF_BOARD, zone: 0, grid: None, leds, header: false });
         let mut st = lock(&app.state);
         (st.connected, st.backlight, st.devices, st.lights) = (true, true, devices.clone(), all);

@@ -60,7 +60,7 @@ fn main() {
         // no typing light: asking for the keys would take taps away from the copy that is in use
         let (start, mut turn, mut cpu) = (Instant::now(), 0usize, used().0);
         let pause = args.get(3).and_then(|m| m.parse().ok()).unwrap_or(3000);
-        let (mut stray, mut shifts) = (0, 0);
+        let (mut stray, mut shifts, mut painted, mut silent) = (0, 0, 0, 0);
         while start.elapsed().as_secs() < minutes * 60 {
             turn += 1;
             dress(json!({"px": px, "painted": turn % 5 == 0, "fx": kinds[turn % 4]}), if turn % 7 == 0 { json!({"on": true, "effect": "rainbow", "params": {"speed": turn % 9}}) } else { Value::Null });
@@ -81,14 +81,16 @@ fn main() {
                 stray += 1;
                 println!("{:.1} min: packet {} of {} bytes for another device reached the mouse's number ({stray} in {shifts} shifts)", start.elapsed().as_secs_f64() / 60.0, g.0, g.2.len());
             }
-            let painted = r.colors_for("Keyboard");
+            let n = r.colors_for("Keyboard");
+            painted += n;
+            silent += usize::from(n == 0); // expected right after a restart, 1 turn in 20
             r.got.clear();
             r.clients.retain(|c| c.peer_addr().is_ok());
             drop(r);
             if turn % 120 == 1 {
                 let (c, mb) = used();
-                println!("{:>4} min: {mb} MB, {:.1} s of processor time since the last line, {painted} keyboard pictures in the last 3 s", start.elapsed().as_secs() / 60, (c - cpu) as f64 / 1e3);
-                cpu = c;
+                println!("{:>4} min: {mb} MB, {:.1} s of processor time since the last line, {painted} keyboard pictures, {silent} turns without any", start.elapsed().as_secs() / 60, (c - cpu) as f64 / 1e3);
+                (cpu, painted, silent) = (c, 0, 0);
             }
             std::thread::sleep(Duration::from_millis(pause));
         }
