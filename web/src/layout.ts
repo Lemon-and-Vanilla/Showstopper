@@ -436,7 +436,7 @@ export let LayoutPreview: {
     const name = prompt("Name this set", (layout.views || []).length ? "Side yard" : "Back porch")?.trim();
     if (!name) return;
     const id = "v" + uid().replace(/\W/g, "").slice(0, 8);
-    (layout.views ||= []).push({ id, name: name.slice(0, 30), background: null });
+    (layout.views ||= []).push({ id, name: [...name].slice(0, 30).join(""), background: null });
     await save();               // (the server takes a photo only for a view it knows)
     pickView(id);
   }

@@ -31,7 +31,7 @@ files it points to.
 - Plain words to the owner. Product questions to them, code questions decided yourself.
 - Commit to your own branch, `windows-agent`; the owner decides what is merged into `main`.
 
-## Where it stands (2026-12-21, evening)
+## Where it stands (2026-12-22, night)
 
 **Done on the PC:**
 - The engine check passed: 5,391 frames, 0 different. Run it again (`cargo test --release` in `engine/`) whenever
@@ -39,13 +39,48 @@ files it points to.
 - The OpenRGB report. What it found is in `PC-REQUESTS.md`.
 - The first PC program, on the branch `windows-agent`. It connects to the beta as "Gaming PC".
 
-**Your three requests are done**, live on the beta (:8081) and described in `docs/PC-LINK.md` and `docs/SCREENS.md`.
-To use them:
-1. Merge `main` into your branch.
-2. Send `fixtures` (your drawn lights) in every hello. New lights then join the house in a set called "PC".
-3. Get a song's beats and loudness from `GET /api/pc/analysis/{id}`; fall back to `/api/shows/{id}/analysis` on a 404.
-4. Answer your own `/api/version` with `"pc": true` in it, so the screens show the PC settings link.
-5. For songs added on the PC, use `showstopper_engine::analysis`. It needs ffmpeg: ask the owner before installing it.
+**All your requests are done** on the server side: described in `docs/PC-LINK.md` and `docs/SCREENS.md`. `handles` is
+kept, the sidebar link goes to `/setup`, and the monitor strip is the PC's (the owner takes it off the house's list).
+
+## Do next: what a test of the link found (2026-12-22)
+
+Your branch (0266145) was run against a test server with simulated lights and a pretend OpenRGB. **The link works:** a
+house show with the PC set plays in time and in the right colors, survives restarts of either side, and never
+drifted in 4 minutes. These need fixing, worst first. `docs/pc-link-fixes.diff` has a tried fix for those marked *(diff)*;
+your own unit tests weren't run with it, so treat it as a suggestion.
+
+1. **A color packet can reach the mouse, which saves every color.** OpenRGB addresses a device by its number in the list.
+   When the list shifts during a show, the mouse can take the motherboard's old number (`orgb.rs` `paint`, `player.rs`
+   paints with the list from the last look). With the "list changed" message 5 to 50 ms late, 2 to 17 packets landed on it.
+   - *(diff)* Ask `list_changed()` right before every `paint`. It helps only when the message comes at once.
+   - The packets carry only the number, so this can't be closed in our code alone. Ask the owner to switch the mouse
+     off in OpenRGB's own device list. The "save one color" button then stops working: that's their choice.
+   - Until that's settled, treat it as the most important item. Not known: how often the real list shifts.
+2. **A show limited to rooms plays wrong or not at all.** `player.rs` passes `None` for the rooms. Build light id → room
+   from `GET /api/devices` (empty becomes "Other") and hand it to `show_lights`. *(diff)*
+3. **Music effects are wrong.** `house.rs` still reads `/api/shows/{id}/analysis`, without the loudness. `music_pulse` is
+   off on nearly every bulb. Use `/api/pc/analysis/{id}`, falling back to the old one, and copy shows again. *(diff)*
+4. **One failed request as a show starts leaves the PC out for 25 s.** When `joined()` fails, don't keep the answer as
+   `state`: wait a second and ask again. *(diff)*
+5. **One dropped connection drops the show for 3 s.** On a failed `next`, say hello again at once and let the show run
+   on its own clock meanwhile. *(diff)*
+6. **The idle color flashes between two shows of a list.** Hold the last picture until the server answers. *(diff)*
+7. **"No connection to the server" shows when it's only OpenRGB that isn't running.** Ask `/api/version` in that case.
+
+New on the server, and worth using:
+- `GET /api/pc/show/{id}` gives the show as it's playing, unsaved edits and "Test this light" included. Without it
+  those play wrong or not at all on the PC. Fetch again when `show_id`, `rev` **or `edits`** changes.
+- A light in `fixtures` that isn't right no longer refuses the hello: it's named in `skipped`.
+
+And from before:
+- **Merge `main` into your branch**, then send `fixtures` in every hello. On a fresh install your layout is empty until
+  the first `GET /api/layout`: place the lights (`web::place_new`) before the first hello.
+- Your House / Gaming switch does the job of the sidebar link, so there's **no need to send `"pc": true`**. (An earlier
+  version of this brief asked for it.)
+- For songs added on the PC, use `showstopper_engine::analysis`. It needs ffmpeg: ask the owner before installing it.
+
+Not covered by the test: real OpenRGB, Windows itself, the monitor strip, screen and sound capture, and the PC
+sleeping during a show.
 
 **Decided by the owner:** the Glorious Model O stays dark (it has no color command that doesn't save to the mouse).
 Send it nothing. When the Model O Eternal arrives they may try more with the old one.

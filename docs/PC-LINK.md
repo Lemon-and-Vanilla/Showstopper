@@ -30,8 +30,10 @@ connection to the server."* Once it answers again, they show everything, as in t
 - `name`: letters, digits, spaces, `-` or `_`, up to 40.
 - `lights`: the ids of the PC's lights as they appear in the server's lights list (`GET /api/devices`).
 - `fixtures` (may be left out): each light as the PC draws it: `{"id", "name", "deviceId", "type": "string", "count",
-  "perLight", "size", "points", "segCounts"}`. `deviceId` must be one of `lights`. Ids: letters, digits, `-`, `_`, up
-  to 60. Anything else in it is dropped. One that isn't drawn right refuses the whole hello (400, saying which).
+  "perLight", "size", "points", "segCounts", "handles"}`. `deviceId` must be one of `lights`. Ids: letters, digits,
+  `-`, `_`, up to 60. `handles` (up to 100 `[x, y]` pairs) is kept as it is and used for nothing. Anything else in it is
+  dropped. One that isn't drawn right, or whose light isn't in `lights` (unplugged), is left out, and the answer
+  names it: `"skipped": ["<fixture id>", ...]`. The other lights still join.
   - A light the server doesn't know yet is added with kind `pc`, room "PC", and placed in the set **"PC"** (id `vpc`,
     made if it isn't there). A show includes it once the owner picks that set.
   - A light it knows is left alone: its name, place and bulb count are the house's from then on. If its bulb count
@@ -61,6 +63,12 @@ For songs added on the PC, `showstopper_engine::analysis` finds the same beats a
 needs `ffmpeg` on the PATH; `analyze_samples(full, bass, keep)` takes 16-bit mono samples at 8 kHz, `bass` being the
 same song through `lowpass=f=150,lowpass=f=150`.
 
+### The show itself
+
+`GET /api/pc/show/{show id}` → the show **as it's playing now**: with edits that aren't saved yet, and also for the
+house's "Test this light", whose show is never saved. When it isn't playing, the saved show. 404 if there is neither.
+Only the beta has this address: fall back to `/api/shows/{id}`.
+
 ### 2. What to play
 
 `POST /api/pc/next` `{"name": "Gaming PC", "state": <the last answer, or null>}`
@@ -70,14 +78,15 @@ that differs from `state`. Send the next request as soon as an answer comes back
 about 0.1 s. The answer is one of these:
 
 ```json
-{"do": "play", "set": "front", "show_id": "9168576e", "rev": 12, "loop": false, "part": null,
+{"do": "play", "set": "front", "show_id": "9168576e", "rev": 12, "edits": 3, "loop": false, "part": null,
  "start_ms": 1798000000000, "server_ms": 1798000010000}
 {"do": "stop", "server_ms": 1798000010000}
 ```
 
 - **play:** draw that show as if it started at `start_ms` on the server's clock. The position now is
   `(server now − start_ms) / 1000` seconds. `loop` and `part` (a `[from, to]` repeat, or null) are as in the editor. If
-  `rev` changed, fetch the show again.
+  `show_id`, `rev` or `edits` changed, fetch the show again (`edits` goes up when it's edited while it plays, saved
+  or not).
 - **stop:** the PC's lights go back to what the PC program does on its own.
 - **Clock:** the PC works out the gap between its clock and the server's from the hello's `server_ms`, taking half the
   hello's round trip as the way back (`tools/pc_client.py` shows how). Not from a `next` answer: that one waits for a

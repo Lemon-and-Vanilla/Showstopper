@@ -5,7 +5,9 @@
 use serde_json::{json, Value};
 use crate::py;
 use std::path::Path;
-use std::process::Command;
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 const SR: usize = 8000;
 const FPS: usize = 50;
@@ -13,6 +15,10 @@ const HOP: usize = SR / FPS;
 const FINE: usize = SR / 1000;
 const WIN: usize = 10 * FINE;
 const LAG: f64 = 0.006;
+/// The longest a song is listened to, and the longest its decoding may take (both in seconds): a damaged or hours-long
+/// file mustn't hold the server up or use up its memory
+const LONGEST: u32 = 60 * 60;
+const PATIENCE: u64 = 120;
 
 /// ffmpeg (which must be on the PATH) to mono 16-bit samples at 8 kHz (optionally through a filter); low priority, as today's runs it apart
 pub fn decode(path: &Path, filt: Option<&str>) -> Result<Vec<i16>, String> {
@@ -33,15 +39,32 @@ pub fn decode(path: &Path, filt: Option<&str>) -> Result<Vec<i16>, String> {
     if let Some(f) = filt {
         cmd.args(["-af", f]);
     }
-    cmd.args(["-f", "s16le", "-"]);
-    let out = cmd.output().map_err(|_| "Beat detection needs ffmpeg on the server.".to_string())?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
+    cmd.args(["-t", &LONGEST.to_string(), "-f", "s16le", "-"]);
+    let (ok, out, err) = run(cmd, Duration::from_secs(PATIENCE))?;
+    if !ok {
+        let err = String::from_utf8_lossy(&err);
         let err = err.trim();
         let tail: String = err.chars().rev().take(200).collect::<Vec<_>>().into_iter().rev().collect();
         return Err(format!("Could not read the music: {tail}"));
     }
-    Ok(out.stdout.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
+    Ok(out.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
+}
+
+/// Command::output, but given up on after a while: (whether it went well, what it wrote, its errors)
+fn run(mut cmd: Command, patience: Duration) -> Result<(bool, Vec<u8>, Vec<u8>), String> {
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+        .map_err(|_| "Beat detection needs ffmpeg on the server.".to_string())?;
+    let (mut out, mut err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let errors = std::thread::spawn(move || { let mut b = vec![]; let _ = err.read_to_end(&mut b); b });
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || { let mut b = vec![]; let _ = out.read_to_end(&mut b); let _ = done.send(b); });
+    let Ok(out) = wait.recv_timeout(patience) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("Finding the beats took too long".into());
+    };
+    let ok = child.wait().map_err(|e| e.to_string())?.success();
+    Ok((ok, out, errors.join().unwrap_or_default()))
 }
 
 /// Python's float % (sign of the divisor)
@@ -190,13 +213,15 @@ fn fine_onsets(samples: &[i16]) -> Vec<(f64, f64)> {
     if n < WIN * 20 {
         return vec![];
     }
-    let mut cs = vec![0.0f64; n + 1];
+    // the running sum, kept only where a window starts or ends (every FINE samples)
+    let mut cs = Vec::with_capacity(n / FINE + 1);
     let mut acc = 0.0;
+    cs.push(acc);
     for (i, &v) in samples.iter().enumerate() {
         acc += (v as i64 * v as i64) as f64;
-        cs[i + 1] = acc;
+        if (i + 1) % FINE == 0 { cs.push(acc); }
     }
-    let env: Vec<f64> = (0..n - WIN).step_by(FINE).map(|i| (1.0 + (cs[i + WIN] - cs[i]) / WIN as f64).ln()).collect();
+    let env: Vec<f64> = (0..(n - WIN).div_ceil(FINE)).map(|i| (1.0 + (cs[i + WIN / FINE] - cs[i]) / WIN as f64).ln()).collect();
     let mut d = vec![0.0; 5.min(env.len())];
     d.extend((5..env.len()).map(|i| env[i] - env[i - 5]));
     let thr = sorted(&d)[(d.len() as f64 * 0.95) as usize];
@@ -325,6 +350,14 @@ pub fn analyze(path: &Path, keep_bars: Option<&[f64]>) -> Result<Value, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn a_program_that_hangs_is_given_up_on() {
+        let sh = |s: &str| { let mut c = Command::new("sh"); c.args(["-c", s]); c };
+        assert_eq!(run(sh("exec sleep 30"), Duration::from_millis(100)).unwrap_err(), "Finding the beats took too long");
+        assert_eq!(run(sh("echo hi; echo no >&2; exit 3"), Duration::from_secs(10)).unwrap(), (false, b"hi\n".to_vec(), b"no\n".to_vec()));
+    }
 
     #[test]
     fn small_pieces_like_python() {
