@@ -1,5 +1,5 @@
-// Added by the PC program to every page in its window: the Gaming tab. On the house screens it is one more tab; in
-// the PC's own screens the sidebar becomes the gaming one, with the way back to the house.
+// Added by the PC program to every page in its window: the House / Gaming switch at the top of the sidebar, and on
+// the PC's own pages the gaming menu under it.
 (() => {
   if (window.__showstopperPc) return;
   window.__showstopperPc = true;
@@ -21,34 +21,55 @@
     };
   }
 
+  const icon = (d) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
   const ICONS = {
-    gaming: '<path d="M6 8h12a4 4 0 0 1 4 4v1a4 4 0 0 1-7 2.6h-6A4 4 0 0 1 2 13v-1a4 4 0 0 1 4-4zM7 10.5v3M5.5 12h3M16 11h.01M18 13h.01"/>',
-    house: '<path d="M4 11 12 4l8 7v9H4zM10 20v-5h4v5"/>',
-    modes: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4"/>',
+    house: "M4 11 12 4l8 7v9H4zM10 20v-5h4v5",
+    gaming: "M6 8h12a4 4 0 0 1 4 4v1a4 4 0 0 1-7 2.6h-6A4 4 0 0 1 2 13v-1a4 4 0 0 1 4-4zM7 10.5v3M5.5 12h3M16 11h.01M18 13h.01",
+    modes: "M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4",
+    lights: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3 11v1h6v-1a6 6 0 0 0-3-11z",
+    shows: "M4 6h16v12H4zM10 9l5 3-5 3z",
+    sets: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   };
-  const tab = (icon, text, href) => {
+  const button = (className, name, text, href) => {
     const b = document.createElement("button");
-    b.className = "nav";
+    b.className = className;
     b.title = text;
-    b.innerHTML = `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon]}</svg><span>${text}</span>`;
+    b.innerHTML = `${icon(ICONS[name])}<span>${text}</span>`;
     b.onclick = () => (location.href = href);
     return b;
   };
+  const CSS = `
+    .pc-switch { display: flex; gap: 2px; padding: 3px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 10px; flex: none }
+    .pc-switch button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 34px; min-width: 0;
+      border: 0; border-radius: 7px; background: none; color: var(--ink2); font: inherit; cursor: pointer }
+    .pc-switch button:hover { background: var(--hover); color: var(--ink) }
+    .pc-switch button[aria-current] { background: #8ab4ff; color: #0b0d10; font-weight: 600 }
+    .rail .pc-switch { flex-direction: column; margin-inline: -4px; padding: 2px }
+    .rail .pc-switch button { flex-direction: column; gap: 0; height: 40px; flex: none; font-size: 9px }`;
 
   addEventListener("DOMContentLoaded", () => {
-    const first = document.querySelector("#side .nav[data-view]");
-    if (!first) return;
-    if (!local) {
-      first.before(tab("gaming", "Gaming", PC + "/#lights"));
-      return;
+    const side = document.querySelector("#side");
+    if (!side) return;
+    const style = document.createElement("style");
+    style.textContent = CSS;
+    const toggle = document.createElement("div");
+    toggle.className = "pc-switch";
+    const house = button("", "house", "House", local ? "/pc/house" : "/");
+    const gaming = button("", "gaming", "Gaming", local ? "/pc" : PC + "/pc");
+    (local ? gaming : house).setAttribute("aria-current", "true");
+    toggle.append(house, gaming);
+    side.querySelector(".brand").after(toggle);
+    document.head.append(style);
+    if (!local) return;
+
+    // the gaming menu: the schedule and the home page belong to the house, so they are not in it
+    style.textContent += '#side .nav[data-view="home"], #side .nav[data-view="schedule"], #side .nav .k { display: none }';
+    if (location.pathname === "/pc") {
+      const items = [["modes", "Modes", "/pc"], ["lights", "Lights", "/#lights"], ["shows", "Shows", "/#shows"], ["sets", "Sets", "/#house"]]
+        .map(([name, text, href]) => button(name === "modes" ? "nav on" : "nav", name, text, href));
+      toggle.after(...items);
+    } else {
+      side.querySelector(".nav[data-view]").before(button("nav", "modes", "Modes", "/pc"));
     }
-    // in the gaming tab: the house is one click away, the schedule belongs to the house, and the modes are up front
-    const modes = tab("modes", "Modes", "/pc");
-    first.before(tab("house", "House", "/pc/house"), modes);
-    const hide = document.createElement("style");
-    hide.textContent = '#side .nav[data-view="home"], #side .nav[data-view="schedule"] { display: none }';
-    document.head.append(hide);
-    const brand = document.querySelector("#side .brand span");
-    if (brand) brand.textContent = "Gaming";
   });
 })();

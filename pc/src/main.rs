@@ -18,7 +18,7 @@ fn open(handle: &AppHandle, path: &str) {
         let _ = w.show();
         let _ = w.set_focus();
     } else {
-        // the script also runs on the house screens, adding the Gaming tab there; they get no access to the app
+        // the script also runs on the house screens, adding the House / Gaming switch there; they get no access to the app
         let _ = WebviewWindowBuilder::new(handle, "main", WebviewUrl::External(url)).initialization_script(include_str!("../ui/hook.js")).title("Showstopper").inner_size(1280.0, 860.0).build();
     }
 }
@@ -48,7 +48,7 @@ fn main() {
             let handle = t.handle().clone();
             let _ = app.show_window.set(Box::new(move || {
                 let h = handle.clone();
-                let _ = handle.run_on_main_thread(move || open(&h, "/#lights"));
+                let _ = handle.run_on_main_thread(move || open(&h, "/pc"));
             }));
             let item = |id: &str, text: &str| MenuItem::with_id(t, id, text, true, None::<&str>);
             let menu = Menu::with_items(t, &[&item("open", "Gaming")?, &item("house", "House")?, &item("quit", "Quit")?])?;
@@ -58,19 +58,19 @@ fn main() {
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|h, e| match e.id().as_ref() {
-                    "open" => open(h, "/#lights"),
+                    "open" => open(h, "/pc"),
                     "house" => open(h, "/pc/house"),
                     "quit" => h.exit(0),
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, e| {
                     if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
-                        open(tray.app_handle(), "/#lights");
+                        open(tray.app_handle(), "/pc");
                     }
                 })
                 .build(t)?;
             if !hidden {
-                open(t.handle(), "/#lights");
+                open(t.handle(), "/pc");
             }
             Ok(())
         })

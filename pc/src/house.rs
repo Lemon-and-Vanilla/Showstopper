@@ -126,7 +126,7 @@ pub fn door(app: &App) -> String {
         Some(_) => ("5".to_string(), NO_SERVER),
         None => ("5".to_string(), "No server address yet. Add it under Gaming modes."),
     };
-    format!("<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=\"{refresh}\"><title>House · Showstopper</title><body style=\"font:18px 'Segoe UI';background:#0f1218;color:#e8eaf0;padding:3rem\"><p>{words}</p><p><a style=color:#8ab4ff href=/#lights>Gaming</a> &nbsp; <a style=color:#8ab4ff href=/pc>Gaming modes (server address)</a></p>")
+    format!("<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=\"{refresh}\"><title>House · Showstopper</title><body style=\"font:18px 'Segoe UI';background:#0f1218;color:#e8eaf0;padding:3rem\"><p>{words}</p><p><a style=color:#8ab4ff href=/pc>Back to Gaming</a></p>")
 }
 
 fn settings(app: &App) -> Value {
