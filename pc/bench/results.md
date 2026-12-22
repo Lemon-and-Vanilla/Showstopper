@@ -27,5 +27,14 @@ Compare only runs made while the PC is not busy.
 
 There are 33 ms for each picture, so the engine is idle more than 99% of the time.
 
+Long runs with pretend lights: OpenRGB's list changed every 9 s and OpenRGB restarted every minute.
+
+| Run | Memory | Processor time | Keyboard | Stray colors on the mouse's number |
+|---|---|---|---|---|
+| 330 minutes, `5667b4e` | 23 to 25 MB after 12 minutes, no growth; 8 MB for the last 75 | 0.8% of one core | not counted (the counter only looked right after a restart) | 30 in 2,085 changes |
+| 45 minutes, `9a5ad98` | 24 to 25 MB, no growth | about 1% of one core | pictures all the time, except for the 3 s after each restart | 4 in 285 changes |
+
+Tried, no gain: checking the list once and sending all devices' colors in one burst (18 strays in 1,115 changes, 9 in 846 without).
+
 Tried, no gain worth it: `lto`, one codegen unit and `strip` make the program 14.6 instead of 15.9 MB and a picture
 0.002 ms faster, and every build and test run four times slower.
