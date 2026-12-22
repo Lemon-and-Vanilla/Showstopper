@@ -1,0 +1,266 @@
+//! What the PC lights show at each moment, and the thread that sends it to OpenRGB.
+//! Priority: screen-following or music, then a house show, then a show played here, then each light's own color.
+use crate::lights::{self, PcLight};
+use crate::orgb::{Client, Device};
+use crate::store::Store;
+use serde_json::Value;
+use showstopper_engine::{fade_weight, render, render_looped, show_lights, Frame, Geometry, Music};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+pub type Colors = HashMap<String, Vec<[u8; 3]>>;
+
+pub struct Play {
+    pub show: Value,
+    pub show_id: String,
+    pub geom: Geometry,
+    pub music: Option<Music>,
+    /// layout fixture id -> PC light id
+    pub targets: HashMap<String, String>,
+    pub start: Instant,
+    /// position in the show at `start`, seconds
+    pub from: f64,
+    pub looping: bool,
+    pub part: Option<(f64, f64)>,
+    pub output: bool,
+    opening: Option<(f64, Frame)>,
+}
+
+impl Play {
+    pub fn new(show: Value, layout: &Value, groups: &[Value], analysis: Option<&Value>) -> Result<Play, String> {
+        let ids = show_lights(&show, layout, groups, None).map_err(|e| e.0)?;
+        let geom = Geometry::new(layout, groups, None, Some(&ids)).map_err(|e| e.0)?;
+        let targets = geom
+            .fixtures
+            .iter()
+            .filter_map(|f| Some((f["id"].as_str()?.to_string(), f.get("deviceId").unwrap_or(&f["id"]).as_str()?.to_string())))
+            .collect();
+        let show_id = show["id"].as_str().unwrap_or("").to_string();
+        // the server answers {"analysis": {...}}; what is stored here is the inside of that
+        let music = analysis.map(|a| a.get("analysis").unwrap_or(a)).and_then(|a| Music::new(a).ok());
+        Ok(Play { show, show_id, geom, music, targets, start: Instant::now(), from: 0.0, looping: false, part: None, output: true, opening: None })
+    }
+
+    pub fn duration(&self) -> f64 {
+        self.show["duration"].as_f64().filter(|d| *d > 0.0).unwrap_or(60.0)
+    }
+
+    /// The position now, or None once a show that doesn't repeat is over
+    pub fn position(&self, now: Instant) -> Option<f64> {
+        let t = self.from + now.saturating_duration_since(self.start).as_secs_f64();
+        if let Some((a, b)) = self.part.filter(|(a, b)| b > a) {
+            return Some(if t < b { t } else { a + (t - b) % (b - a) });
+        }
+        if t < self.duration() {
+            Some(t)
+        } else if self.looping {
+            Some(t % self.duration())
+        } else {
+            None
+        }
+    }
+
+    /// The colors at position `t`, by PC light id
+    pub fn colors(&mut self, t: f64) -> Result<Colors, String> {
+        let frame = self.frame(t)?;
+        Ok(frame.px.into_iter().filter_map(|(f, px)| Some((self.targets.get(&f)?.clone(), px))).collect())
+    }
+
+    /// The frame at position `t`, by layout fixture id
+    pub fn frame(&mut self, t: f64) -> Result<Frame, String> {
+        let span = self.part.or(if self.looping { Some((0.0, self.duration())) } else { None });
+        let w = fade_weight(&self.show, t, span).map_err(|e| e.0)?;
+        match span {
+            Some((s0, _)) if w > 0.0 => {
+                if self.opening.as_ref().map(|o| o.0) != Some(s0) {
+                    self.opening = Some((s0, render(&self.show, &self.geom, s0, self.music.as_ref(), None).map_err(|e| e.0)?));
+                }
+                render_looped(&self.show, &self.geom, t, self.music.as_ref(), span, self.opening.as_ref().map(|o| &o.1))
+            }
+            _ => render(&self.show, &self.geom, t, self.music.as_ref(), None),
+        }
+        .map_err(|e| e.0)
+    }
+}
+
+/// Something that makes its own pictures (screen-following, music): colors for the lights given
+pub trait Source: Send {
+    fn colors(&mut self, lights: &[PcLight], idle: &Value) -> Colors;
+}
+
+#[derive(Default)]
+pub struct State {
+    pub devices: Vec<Device>,
+    pub lights: Vec<PcLight>,
+    pub connected: bool,
+    pub local: Option<Play>,
+    pub house: Option<Play>,
+    /// whether the server answered last time it was asked
+    pub server_online: bool,
+    pub live_source: Option<Box<dyn Source>>,
+    /// what the lights show right now, one color per bulb
+    pub now: Colors,
+    /// set to have the light list and header sizes worked out again
+    pub rescan: bool,
+}
+
+pub struct App {
+    pub store: Mutex<Store>,
+    pub state: Mutex<State>,
+}
+
+pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn rgb(hex: &str) -> Option<[u8; 3]> {
+    let h = hex.trim_start_matches('#');
+    let part = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok();
+    Some([part(0)?, part(2)?, part(4)?])
+}
+
+/// The color a light sits on when nothing plays: what was picked for it, or a warm amber
+pub fn idle_color(idle: &Value, id: &str) -> [u8; 3] {
+    let v = &idle[id];
+    if v["on"] == false {
+        return [0; 3];
+    }
+    let c = v["color"].as_str().and_then(rgb).unwrap_or([255, 140, 50]);
+    let k = v["brightness"].as_f64().unwrap_or(60.0).clamp(0.0, 100.0) / 100.0;
+    c.map(|x| (x as f64 * k).round() as u8)
+}
+
+impl App {
+    /// One tick: what every light shows now
+    pub fn tick(&self) -> Colors {
+        let idle = lock(&self.store).data["idle"].clone();
+        let mut st = lock(&self.state);
+        let State { local, house, live_source, lights, .. } = &mut *st;
+        let mut out: Colors = lights.iter().map(|l| (l.id.clone(), vec![idle_color(&idle, &l.id); lights::bulbs(l)])).collect();
+        let now = Instant::now();
+        for slot in [local, house] {
+            let Some(play) = slot else { continue };
+            match play.position(now) {
+                None => *slot = None,
+                Some(t) if play.output => match play.colors(t) {
+                    Ok(c) => c.into_iter().filter(|(id, _)| out.contains_key(id)).collect::<Vec<_>>().into_iter().for_each(|(id, px)| {
+                        out.insert(id, px);
+                    }),
+                    Err(_) => *slot = None, // a show the engine can't draw is stopped
+                },
+                Some(_) => {}
+            }
+        }
+        // a house show with the PC set picked wins over screen-following and music
+        if let Some(source) = live_source.as_mut().filter(|_| house.is_none()) {
+            out.extend(source.colors(lights, &idle));
+        }
+        st.now = out.clone();
+        out
+    }
+
+    fn scan(&self, client: &mut Client) -> std::io::Result<()> {
+        let counts = lock(&self.store).data["settings"]["zones"].as_object().cloned().unwrap_or_default();
+        let mut devices = client.devices()?;
+        let mut changed = false;
+        for d in &devices {
+            client.go_direct(d)?;
+            changed |= d.direct_mode().is_some() && !d.paintable();
+        }
+        for l in lights::lights(&devices, &counts) {
+            let Some(d) = devices.iter().find(|d| d.name == l.device) else { continue };
+            if l.header && d.zones[l.zone].count != l.leds {
+                client.resize(d, l.zone, l.leds)?;
+                changed = true;
+            }
+        }
+        if changed {
+            std::thread::sleep(Duration::from_millis(700));
+            devices = client.devices()?;
+        }
+        let mut st = lock(&self.state);
+        st.lights = lights::lights(&devices, &counts);
+        st.devices = devices;
+        st.connected = true;
+        Ok(())
+    }
+
+    /// Talk to OpenRGB until the connection breaks
+    fn drive(&self) -> std::io::Result<()> {
+        let mut client = Client::connect()?;
+        self.scan(&mut client)?;
+        let mut sent: HashMap<u32, (Vec<[u8; 3]>, Instant)> = HashMap::new();
+        let mut scanned = Instant::now();
+        loop {
+            let started = Instant::now();
+            let rescan = std::mem::take(&mut lock(&self.state).rescan);
+            if rescan || client.list_changed()? || scanned.elapsed() > Duration::from_secs(10) {
+                self.scan(&mut client)?;
+                scanned = Instant::now();
+            }
+            let colors = self.tick();
+            let (devices, lights) = {
+                let st = lock(&self.state);
+                (st.devices.clone(), st.lights.clone())
+            };
+            for d in &devices {
+                let mine: Vec<&PcLight> = lights.iter().filter(|l| l.device == d.name).collect();
+                if mine.is_empty() {
+                    continue;
+                }
+                let mut out = d.colors.clone();
+                for l in mine {
+                    if let Some(c) = colors.get(&l.id) {
+                        lights::place(d, l, c, &mut out);
+                    }
+                }
+                // a still picture is sent again every second: keyboards fall back to their own look otherwise
+                if sent.get(&d.index).is_none_or(|(last, at)| *last != out || at.elapsed() > Duration::from_secs(1)) {
+                    client.paint(d, &out)?;
+                    sent.insert(d.index, (out, Instant::now()));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(33).saturating_sub(started.elapsed()));
+        }
+    }
+
+    pub fn run(self: Arc<Self>) {
+        std::thread::spawn(move || loop {
+            let _ = self.drive();
+            lock(&self.state).connected = false;
+            std::thread::sleep(Duration::from_secs(3)); // OpenRGB not up yet, or restarted
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn play(dur: f64) -> Play {
+        let layout = json!({"fixtures": [{"id": "pc-x", "deviceId": "pc-x", "type": "string", "count": 4, "points": [[0, 0], [100, 0]]}]});
+        let show = json!({"id": "s", "duration": dur, "clips": [{"id": "c", "track": "all", "start": 0, "dur": dur, "effect": "solid", "params": {"color": "#00ff00"}}]});
+        Play::new(show, &layout, &[], None).unwrap()
+    }
+
+    #[test]
+    fn a_show_is_drawn_onto_its_light_then_ends_or_repeats() {
+        let mut p = play(10.0);
+        assert_eq!(p.colors(1.0).unwrap()["pc-x"], vec![[0, 255, 0]; 4]);
+        let later = |s| p.start + Duration::from_secs_f64(s);
+        assert_eq!(p.position(later(9.0)).map(f64::round), Some(9.0));
+        assert_eq!(p.position(later(11.0)), None);
+        p.looping = true;
+        assert_eq!(p.position(p.start + Duration::from_secs(11)).map(f64::round), Some(1.0));
+        p.part = Some((2.0, 4.0));
+        assert_eq!(p.position(p.start + Duration::from_secs(7)).map(f64::round), Some(3.0));
+    }
+
+    #[test]
+    fn idle_color_follows_the_pick() {
+        assert_eq!(idle_color(&json!({"a": {"color": "#ff0000", "brightness": 50}}), "a"), [128, 0, 0]);
+        assert_eq!(idle_color(&json!({"a": {"on": false}}), "a"), [0; 3]);
+    }
+}

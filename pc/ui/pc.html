@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC settings · Showstopper</title>
+<style>
+  body { font: 16px/1.5 "Segoe UI", sans-serif; background: #0f1218; color: #e8eaf0; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  h2 { margin-top: 2rem; font-size: 1.1rem; }
+  a { color: #8ab4ff; }
+  input, button { font: inherit; background: #1b2029; color: inherit; border: 1px solid #39404d; border-radius: 6px; padding: .35rem .6rem; }
+  input[type=number] { width: 5rem; }
+  label { display: block; margin: .4rem 0; }
+  li { margin: .4rem 0; }
+  .note { color: #9aa3b2; }
+</style>
+</head>
+<body>
+<p><a href="/">← Lights and shows</a></p>
+<h1>PC settings</h1>
+<p id="status" class="note" role="status"></p>
+
+<h2>When no show is playing</h2>
+<label><input type="radio" name="mode" value="off"> Each light shows the color you picked for it on the Lights screen</label>
+<label><input type="radio" name="mode" value="screen"> Immersive mode: the lights follow the main screen</label>
+<label><input type="radio" name="mode" value="music"> Music lights: move with the music</label>
+<label>Music apps <input id="apps" size="30"> <button id="saveApps">Save</button></label>
+<p class="note">The apps' file names, separated by commas, like Spotify.exe, chrome.exe.</p>
+
+<h2>Lights on the motherboard</h2>
+<p class="note">A fan's lights can't be counted by the PC. Change the number until the whole fan lights up.</p>
+<div id="counts"></div>
+
+<h2>The house</h2>
+<label>Server address <input id="server" size="30" placeholder="http://homeserver:8080"> <button id="saveServer">Save</button></label>
+<p><button id="listShows">Copy a show from the house…</button></p>
+<ul id="shows"></ul>
+
+<script>
+const $ = (s) => document.querySelector(s);
+async function api(path, body) {
+  const r = await fetch("/api/pc/" + path, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+let last = {};
+function show(s) {
+  last = s;
+  $(`input[value="${s.mode}"]`).checked = true;
+  if (document.activeElement !== $("#apps")) $("#apps").value = s.music_apps.join(", ");
+  if (document.activeElement !== $("#server")) $("#server").value = s.server;
+  $("#status").textContent = (s.openrgb ? "Connected to OpenRGB." : "OpenRGB isn't running, so no light can be changed.")
+    + (s.server ? (s.server_online ? " Connected to the house." : " No connection to the server.") : "");
+  const headers = s.lights.filter((l) => l.header);
+  if (!$("#counts").contains(document.activeElement)) {
+    $("#counts").replaceChildren(...headers.map((l) => {
+      const label = document.createElement("label"), input = document.createElement("input");
+      Object.assign(input, { type: "number", min: 1, max: 120, value: l.leds });
+      input.onchange = () => api("settings", { light: l.id, leds: +input.value }).then(show, fail);
+      label.append(l.name + " ", input);
+      return label;
+    }));
+  }
+}
+const fail = (e) => { $("#status").textContent = e.message; };
+document.querySelectorAll("input[name=mode]").forEach((r) => r.onchange = () => {
+  if (r.value !== "off" && last.playing && !confirm("This will stop the show.")) return show(last);
+  api("settings", { mode: r.value }).then(show, fail);
+});
+$("#saveApps").onclick = () => api("settings", { music_apps: $("#apps").value.split(",").map((a) => a.trim()).filter(Boolean) }).then(show, fail);
+$("#saveServer").onclick = () => api("settings", { server: $("#server").value.trim() }).then(show, fail);
+$("#listShows").onclick = () => api("house/shows").then((list) => {
+  $("#shows").replaceChildren(...list.map((s) => {
+    const li = document.createElement("li"), b = document.createElement("button");
+    b.textContent = "Copy";
+    b.onclick = () => { b.textContent = "Copying…"; api("house/copy", { id: s.id }).then(() => b.textContent = "Copied", (e) => { b.textContent = "Copy"; fail(e); }); };
+    li.append(b, " " + s.name);
+    return li;
+  }));
+}, fail);
+const refresh = () => api("settings").then(show, fail);
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

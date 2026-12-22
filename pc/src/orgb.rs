@@ -1,0 +1,265 @@
+//! The OpenRGB SDK link (127.0.0.1:6742), protocol 3. Color packets only.
+//!
+//! The one rule that matters: nothing may write to a device's own memory. So a device is painted only while it is in a
+//! mode called "Direct" that OpenRGB does not mark as saved automatically (`direct_mode`), and there is no function
+//! here that sends a save, profile or mode-setting packet. The only mode change is SetCustomMode, sent solely to
+//! devices that have such a Direct mode.
+use std::io::{self, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::time::Duration;
+
+const AUTOMATIC_SAVE: u32 = 1 << 9;
+const REQUEST_COUNT: u32 = 0;
+const REQUEST_DATA: u32 = 1;
+const REQUEST_VERSION: u32 = 40;
+const SET_CLIENT_NAME: u32 = 50;
+const LIST_UPDATED: u32 = 100;
+const RESIZE_ZONE: u32 = 1000;
+const UPDATE_LEDS: u32 = 1050;
+const SET_CUSTOM_MODE: u32 = 1100;
+
+pub const TYPE_GPU: i32 = 2;
+
+#[derive(Debug, Clone, Default)]
+pub struct Zone {
+    pub name: String,
+    pub count: usize,
+    pub min: usize,
+    pub max: usize,
+    /// (rows, columns, cell -> LED index within the zone, u32::MAX where there is no key)
+    pub matrix: Option<(usize, usize, Vec<u32>)>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Device {
+    pub index: u32,
+    pub kind: i32,
+    pub name: String,
+    /// (name, flags)
+    pub modes: Vec<(String, u32)>,
+    pub active: usize,
+    pub zones: Vec<Zone>,
+    pub colors: Vec<[u8; 3]>,
+}
+
+impl Device {
+    /// A "Direct" mode that doesn't save exists
+    pub fn direct_mode(&self) -> Option<usize> {
+        self.modes.iter().position(|(n, f)| n == "Direct" && f & AUTOMATIC_SAVE == 0)
+    }
+    pub fn paintable(&self) -> bool {
+        self.direct_mode() == Some(self.active)
+    }
+}
+
+pub struct Client {
+    s: TcpStream,
+    changed: bool,
+}
+
+fn bad(what: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, what.to_string())
+}
+
+struct Cursor<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Cursor<'a> {
+    fn take(&mut self, n: usize) -> io::Result<&'a [u8]> {
+        let v = self.b.get(self.at..self.at + n).ok_or_else(|| bad("short device data"))?;
+        self.at += n;
+        Ok(v)
+    }
+    fn u16(&mut self) -> io::Result<usize> {
+        let v = self.take(2)?;
+        Ok(u16::from_le_bytes([v[0], v[1]]) as usize)
+    }
+    fn u32(&mut self) -> io::Result<u32> {
+        let v = self.take(4)?;
+        Ok(u32::from_le_bytes([v[0], v[1], v[2], v[3]]))
+    }
+    fn text(&mut self) -> io::Result<String> {
+        let n = self.u16()?;
+        let v = self.take(n)?;
+        Ok(String::from_utf8_lossy(v).trim_end_matches('\0').to_string())
+    }
+}
+
+pub fn parse_device(index: u32, data: &[u8]) -> io::Result<Device> {
+    let mut c = Cursor { b: data, at: 0 };
+    c.u32()?; // size
+    let mut d = Device { index, kind: c.u32()? as i32, name: c.text()?, ..Default::default() };
+    for _ in 0..5 {
+        c.text()?; // vendor, description, version, serial, location (never kept)
+    }
+    let modes = c.u16()?;
+    d.active = c.u32()? as usize;
+    for _ in 0..modes {
+        let name = c.text()?;
+        c.u32()?; // value
+        let flags = c.u32()?;
+        c.take(4 * 10)?;
+        let colors = c.u16()?;
+        c.take(4 * colors)?;
+        d.modes.push((name, flags));
+    }
+    for _ in 0..c.u16()? {
+        let mut z = Zone { name: c.text()?, ..Default::default() };
+        c.u32()?; // type
+        z.min = c.u32()? as usize;
+        z.max = c.u32()? as usize;
+        z.count = c.u32()? as usize;
+        let len = c.u16()?;
+        if len > 0 {
+            let (h, w) = (c.u32()? as usize, c.u32()? as usize);
+            if h.checked_mul(w).map(|n| n * 4 + 8) != Some(len) {
+                return Err(bad("bad key grid"));
+            }
+            let cells = (0..h * w).map(|_| c.u32()).collect::<io::Result<_>>()?;
+            z.matrix = Some((h, w, cells));
+        }
+        d.zones.push(z);
+    }
+    for _ in 0..c.u16()? {
+        c.text()?;
+        c.u32()?;
+    }
+    for _ in 0..c.u16()? {
+        let v = c.take(4)?;
+        d.colors.push([v[0], v[1], v[2]]);
+    }
+    Ok(d)
+}
+
+impl Client {
+    pub fn connect() -> io::Result<Client> {
+        let addr = SocketAddr::from(([127, 0, 0, 1], 6742));
+        let s = TcpStream::connect_timeout(&addr, Duration::from_secs(2))?;
+        s.set_read_timeout(Some(Duration::from_secs(10)))?;
+        s.set_write_timeout(Some(Duration::from_secs(5)))?;
+        s.set_nodelay(true)?;
+        let mut c = Client { s, changed: false };
+        let v = c.ask(REQUEST_VERSION, 0, &3u32.to_le_bytes())?;
+        if v.len() < 4 || u32::from_le_bytes([v[0], v[1], v[2], v[3]]) < 3 {
+            return Err(bad("OpenRGB is too old"));
+        }
+        c.send(SET_CLIENT_NAME, 0, b"Showstopper\0")?;
+        Ok(c)
+    }
+
+    fn send(&mut self, packet: u32, dev: u32, data: &[u8]) -> io::Result<()> {
+        let mut m = Vec::with_capacity(16 + data.len());
+        m.extend(b"ORGB");
+        for n in [dev, packet, data.len() as u32] {
+            m.extend(n.to_le_bytes());
+        }
+        m.extend(data);
+        self.s.write_all(&m)
+    }
+
+    /// (packet id, body) of the next message
+    fn receive(&mut self) -> io::Result<(u32, Vec<u8>)> {
+        let mut head = [0u8; 16];
+        self.s.read_exact(&mut head)?;
+        if &head[..4] != b"ORGB" {
+            return Err(bad("not an OpenRGB server"));
+        }
+        let word = |i: usize| u32::from_le_bytes([head[i], head[i + 1], head[i + 2], head[i + 3]]);
+        let (packet, len) = (word(8), word(12) as usize);
+        if len > 4 << 20 {
+            return Err(bad("oversized answer"));
+        }
+        let mut body = vec![0; len];
+        self.s.read_exact(&mut body)?;
+        if packet == LIST_UPDATED {
+            self.changed = true;
+        }
+        Ok((packet, body))
+    }
+
+    fn ask(&mut self, packet: u32, dev: u32, data: &[u8]) -> io::Result<Vec<u8>> {
+        self.send(packet, dev, data)?;
+        loop {
+            let (p, body) = self.receive()?;
+            if p == packet {
+                return Ok(body);
+            }
+        }
+    }
+
+    pub fn devices(&mut self) -> io::Result<Vec<Device>> {
+        self.changed = false;
+        let v = self.ask(REQUEST_COUNT, 0, &[])?;
+        let n = u32::from_le_bytes(v.get(..4).ok_or_else(|| bad("no count"))?.try_into().unwrap());
+        (0..n.min(64)).map(|i| parse_device(i, &self.ask(REQUEST_DATA, i, &3u32.to_le_bytes())?)).collect()
+    }
+
+    /// Whether OpenRGB has said its device list changed since `devices` (also notices a closed connection)
+    pub fn list_changed(&mut self) -> io::Result<bool> {
+        self.s.set_nonblocking(true)?;
+        let mut one = [0u8; 1];
+        let waiting = self.s.peek(&mut one);
+        self.s.set_nonblocking(false)?;
+        match waiting {
+            Ok(0) => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "OpenRGB closed")),
+            Ok(_) => {
+                self.receive()?;
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+            Err(e) => return Err(e),
+        }
+        Ok(self.changed)
+    }
+
+    /// How many LEDs a header drives (an OpenRGB setting; nothing is written to the device)
+    pub fn resize(&mut self, d: &Device, zone: usize, leds: usize) -> io::Result<()> {
+        let mut data = (zone as i32).to_le_bytes().to_vec();
+        data.extend((leds as i32).to_le_bytes());
+        self.send(RESIZE_ZONE, d.index, &data)
+    }
+
+    /// Put a device that has a non-saving Direct mode into it
+    pub fn go_direct(&mut self, d: &Device) -> io::Result<()> {
+        if d.direct_mode().is_some() && !d.paintable() {
+            self.send(SET_CUSTOM_MODE, d.index, &[])?;
+        }
+        Ok(())
+    }
+
+    /// Live colors for the whole device; refuses one that isn't safely in Direct mode
+    pub fn paint(&mut self, d: &Device, colors: &[[u8; 3]]) -> io::Result<()> {
+        if !d.paintable() {
+            return Ok(());
+        }
+        let mut data = ((6 + colors.len() * 4) as u32).to_le_bytes().to_vec();
+        data.extend((colors.len() as u16).to_le_bytes());
+        for c in colors {
+            data.extend([c[0], c[1], c[2], 0]);
+        }
+        self.send(UPDATE_LEDS, d.index, &data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_non_saving_direct_mode_is_painted() {
+        let dev = |modes: &[(&str, u32)], active| Device { modes: modes.iter().map(|(n, f)| (n.to_string(), *f)).collect(), active, ..Default::default() };
+        assert!(dev(&[("Direct", 0), ("Static", 1 << 8)], 0).paintable());
+        assert!(dev(&[("Direct", 1 << 8)], 0).paintable()); // saves only when asked to
+        assert!(!dev(&[("Direct", 0), ("Static", 0)], 1).paintable());
+        assert!(!dev(&[("Direct", AUTOMATIC_SAVE)], 0).paintable());
+        // the Model O: every mode saves, so it is never touched
+        let mouse = dev(&[("Custom", AUTOMATIC_SAVE), ("Off", AUTOMATIC_SAVE)], 0);
+        assert!(mouse.direct_mode().is_none() && !mouse.paintable());
+    }
+
+    #[test]
+    fn a_cut_off_answer_is_an_error_not_a_crash() {
+        assert!(parse_device(0, &[9, 0, 0, 0, 5]).is_err());
+    }
+}

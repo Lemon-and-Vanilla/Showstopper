@@ -1,0 +1,25 @@
+[package]
+name = "showstopper-pc"
+version = "0.1.0"
+edition = "2021"
+description = "Showstopper's PC program: plays shows on this PC's lights, from the tray"
+
+[dependencies]
+showstopper-engine = { path = "../engine" }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+tiny_http = "0.12"
+ureq = { version = "2", features = ["json"] }
+include_dir = "0.7"
+base64 = "0.22"
+windows-capture = "2"
+wasapi = "0.28"
+sysinfo = "0.37"
+tauri = { version = "2", features = ["tray-icon"] }
+
+
+[build-dependencies]
+tauri-build = { version = "2" }
+
+[profile.release]
+opt-level = 3
+debug = false

@@ -1,0 +1,265 @@
+//! The link to the home server (docs/PC-LINK.md): the PC always asks, the server never connects in. Also the PC
+//! program's own settings addresses (/api/pc/...).
+use crate::lights;
+use crate::player::{lock, App, Play};
+use crate::store::{now_ms, Store};
+use crate::web::{self, Reply};
+use serde_json::{json, Map, Value};
+use std::io::Read;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const NAME: &str = "Gaming PC";
+const NO_SERVER: &str = "No connection to the server.";
+
+/// The server's address as typed in settings, or None when none is set
+pub fn server(store: &Store) -> Option<String> {
+    let s = store.data["settings"]["server"].as_str()?.trim().trim_end_matches('/');
+    (s.starts_with("http://") || s.starts_with("https://")).then(|| s.to_string())
+}
+
+fn agent(seconds: u64) -> ureq::Agent {
+    ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(3)).timeout(Duration::from_secs(seconds)).build()
+}
+
+fn get(base: &str, path: &str) -> Option<Value> {
+    agent(10).get(&format!("{base}{path}")).call().ok()?.into_json().ok()
+}
+
+fn post(base: &str, path: &str, body: &Value, seconds: u64) -> Result<Value, u16> {
+    match agent(seconds).post(&format!("{base}{path}")).send_json(body) {
+        Ok(r) => r.into_json().map_err(|_| 0),
+        Err(ureq::Error::Status(code, _)) => Err(code),
+        Err(_) => Err(0),
+    }
+}
+
+/// An id from the server, only if it is safe to put in an address
+fn safe_id(v: &Value) -> Option<&str> {
+    v.as_str().filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+}
+
+/// What a "play" answer asks for, ready to draw. `gap`: the server's clock minus ours, ms.
+fn joined(base: &str, answer: &Value, gap: f64) -> Option<Play> {
+    let id = safe_id(&answer["show_id"])?;
+    let show = get(base, &format!("/api/shows/{id}"))?;
+    let analysis = get(base, &format!("/api/shows/{id}/analysis"));
+    let layout = get(base, "/api/layout")?;
+    let groups = get(base, "/api/groups")?.as_array().cloned().unwrap_or_default();
+    let mut play = Play::new(show, &layout, &groups, analysis.as_ref()).ok()?;
+    set_clock(&mut play, answer, gap);
+    Some(play)
+}
+
+fn set_clock(play: &mut Play, answer: &Value, gap: f64) {
+    let start = answer["start_ms"].as_f64().unwrap_or(0.0);
+    play.from = (now_ms() as f64 + gap - start) / 1000.0;
+    play.start = Instant::now();
+    play.looping = answer["loop"] == true;
+    play.part = answer["part"].as_array().and_then(|p| Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?)));
+}
+
+/// One connected stretch: hello, then follow what the server says until something fails or the settings change
+fn follow(app: &App, base: &str) -> Option<()> {
+    let ids: Vec<String> = lock(&app.state).lights.iter().map(|l| l.id.clone()).collect();
+    let sent = now_ms() as f64;
+    let hello = post(base, "/api/pc/hello", &json!({"name": NAME, "lights": ids}), 3).ok()?;
+    let gap = hello["server_ms"].as_f64()? - (sent + now_ms() as f64) / 2.0;
+    lock(&app.state).server_online = true;
+    let since = Instant::now();
+    let mut state = Value::Null;
+    let mut shown: Option<(String, u64)> = None;
+    while since.elapsed() < Duration::from_secs(240) {
+        if server(&lock(&app.store)).as_deref() != Some(base) {
+            return Some(());
+        }
+        let answer = post(base, "/api/pc/next", &json!({"name": NAME, "state": state}), 30).ok()?;
+        if answer["do"] == "play" {
+            let which = (answer["show_id"].as_str().unwrap_or("").to_string(), answer["rev"].as_u64().unwrap_or(0));
+            let mut st = lock(&app.state);
+            match st.house.as_mut().filter(|_| shown.as_ref() == Some(&which)) {
+                Some(play) => set_clock(play, &answer, gap),
+                None => {
+                    drop(st);
+                    let play = joined(base, &answer, gap);
+                    st = lock(&app.state);
+                    st.house = play;
+                    shown = Some(which);
+                }
+            }
+        } else {
+            lock(&app.state).house = None;
+            shown = None;
+        }
+        state = answer;
+    }
+    Some(())
+}
+
+pub fn run(app: Arc<App>) {
+    std::thread::spawn(move || loop {
+        let base = server(&lock(&app.store));
+        let ok = base.is_some_and(|b| follow(&app, &b).is_some());
+        if !ok {
+            let mut st = lock(&app.state);
+            st.server_online = false;
+            st.house = None;
+            drop(st);
+            std::thread::sleep(Duration::from_secs(3));
+        }
+    });
+}
+
+/// The way to the house screens: straight there when the server answers, otherwise say so and keep trying
+pub fn door(app: &App) -> String {
+    let base = server(&lock(&app.store)).filter(|b| !b.contains(['"', '<', '>', '\'', ' ']));
+    let (refresh, words) = match base {
+        Some(b) if agent(3).get(&format!("{b}/api/version")).call().is_ok() => (format!("0;url={b}/"), "Opening the house…"),
+        Some(_) => ("5".to_string(), NO_SERVER),
+        None => ("5".to_string(), "No server address yet. Add it under PC settings."),
+    };
+    format!("<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=\"{refresh}\"><title>House · Showstopper</title><body style=\"font:18px 'Segoe UI';background:#0f1218;color:#e8eaf0;padding:3rem\"><p>{words}</p><p><a style=color:#8ab4ff href=/pc>PC settings</a></p>")
+}
+
+fn settings(app: &App) -> Value {
+    let (s, server) = {
+        let store = lock(&app.store);
+        (store.data["settings"].clone(), server(&store))
+    };
+    let st = lock(&app.state);
+    let lights: Vec<Value> = st.lights.iter().map(|l| json!({"id": l.id, "name": l.name, "header": l.header, "leds": l.leds})).collect();
+    json!({
+        "mode": s["mode"].as_str().unwrap_or("off"), "server": server.unwrap_or_default(), "server_online": st.server_online,
+        "music_apps": s["music_apps"].as_array().cloned().unwrap_or_else(|| vec![json!(crate::music::DEFAULT_APPS[0])]),
+        "openrgb": st.connected, "lights": lights, "playing": st.local.as_ref().is_some_and(|p| p.output),
+    })
+}
+
+/// Set how many LEDs a header has, and draw its light again in the layout
+fn set_leds(app: &App, id: &str, leds: u64) {
+    let light = lock(&app.state).lights.iter().find(|l| l.id == id && l.header).cloned();
+    let Some(mut light) = light else { return };
+    light.leds = (leds as usize).clamp(1, 120);
+    let mut store = lock(&app.store);
+    if !store.data["settings"]["zones"].is_object() {
+        store.data["settings"]["zones"] = json!(Map::new());
+    }
+    store.data["settings"]["zones"][id] = json!(light.leds);
+    let fresh = lights::fixture(&light, 0);
+    for f in store.data["layout"]["fixtures"].as_array_mut().into_iter().flatten().filter(|f| f["deviceId"] == id) {
+        // keep where it was put; only its bulbs change (the ring is rebuilt around the old middle)
+        let middle = |f: &Value| {
+            let p: Vec<(f64, f64)> = f["points"].as_array().into_iter().flatten().filter_map(|p| Some((p[0].as_f64()?, p[1].as_f64()?))).collect();
+            let n = p.len().max(1) as f64;
+            (p.iter().map(|p| p.0).sum::<f64>() / n, p.iter().map(|p| p.1).sum::<f64>() / n)
+        };
+        let (old, new) = (middle(f), middle(&fresh));
+        let moved: Vec<Value> = fresh["points"].as_array().unwrap().iter()
+            .map(|p| json!([(p[0].as_f64().unwrap() + old.0 - new.0).round(), (p[1].as_f64().unwrap() + old.1 - new.1).round()]))
+            .collect();
+        f["count"] = fresh["count"].clone();
+        f["segCounts"] = fresh["segCounts"].clone();
+        f["points"] = json!(moved);
+    }
+    let _ = store.save();
+    drop(store);
+    lock(&app.state).rescan = true;
+}
+
+/// Copy one house show, its song and its beats to the PC
+fn copy_show(app: &App, base: &str, id: &str) -> Option<()> {
+    let mut show = get(base, &format!("/api/shows/{id}"))?;
+    let analysis = get(base, &format!("/api/shows/{id}/analysis")).map(|a| a["analysis"].clone()).filter(Value::is_object);
+    let dir = lock(&app.store).dir.join("media");
+    if let Some(name) = show["audio"].as_str().and_then(|a| a.strip_prefix("/media/")).map(String::from) {
+        if name.contains("..") || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
+            return None;
+        }
+        let mut bytes = vec![];
+        agent(120).get(&format!("{base}/media/{name}")).call().ok()?.into_reader().take(80 << 20).read_to_end(&mut bytes).ok()?;
+        std::fs::write(dir.join(name), bytes).ok()?;
+    }
+    // the house's lights aren't the PC's: clips on them move to the whole display, and its sets and rooms are dropped
+    let mine: Vec<String> = lock(&app.state).lights.iter().map(|l| l.id.clone()).collect();
+    for c in show["clips"].as_array_mut().into_iter().flatten() {
+        let track = c["track"].as_str().unwrap_or("");
+        if !track.starts_with("auto:") && track != "all" && !mine.iter().any(|m| m == track) {
+            c["track"] = json!("all");
+        }
+    }
+    for gone in ["views", "rooms"] {
+        if let Some(m) = show.as_object_mut() {
+            m.remove(gone);
+        }
+    }
+    let mut store = lock(&app.store);
+    show["id"] = json!(id);
+    store.data["shows"][id] = show;
+    if let Some(a) = analysis {
+        store.data["analysis"][id] = a;
+    }
+    store.save().ok()
+}
+
+fn reply(status: u16, v: Value) -> Reply {
+    Reply { status, kind: "application/json", body: v.to_string().into_bytes() }
+}
+
+pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Reply {
+    let base = server(&lock(&app.store));
+    match (method, path) {
+        ("GET", ["settings"]) => reply(200, settings(app)),
+        ("POST", ["settings"]) => {
+            if let Some(mode) = body["mode"].as_str() {
+                web::set_mode(app, mode);
+            }
+            if body["server"].is_string() || body["music_apps"].is_array() {
+                let mut store = lock(&app.store);
+                for key in ["server", "music_apps"] {
+                    if !body[key].is_null() {
+                        store.data["settings"][key] = body[key].clone();
+                    }
+                }
+                let _ = store.save();
+                let mode = store.data["settings"]["mode"].as_str().unwrap_or("off").to_string();
+                drop(store);
+                if body["music_apps"].is_array() && mode == "music" {
+                    web::set_mode(app, "music");
+                }
+            }
+            if let (Some(id), Some(n)) = (body["light"].as_str(), body["leds"].as_u64()) {
+                set_leds(app, id, n);
+            }
+            reply(200, settings(app))
+        }
+        ("GET", ["house", "shows"]) => match base.and_then(|b| get(&b, "/api/shows")) {
+            Some(list) => reply(200, list),
+            None => reply(502, json!({"error": NO_SERVER})),
+        },
+        ("POST", ["house", "copy"]) => match (base, safe_id(&body["id"])) {
+            (Some(b), Some(id)) => match copy_show(app, &b, id) {
+                Some(()) => reply(200, json!({})),
+                None => reply(502, json!({"error": "That show couldn't be copied."})),
+            },
+            _ => reply(502, json!({"error": NO_SERVER})),
+        },
+        _ => reply(404, json!({"error": "Not found."})),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn server_times_become_show_positions() {
+        let layout = json!({"fixtures": [{"id": "f", "deviceId": "pc-x", "count": 2, "points": [[0, 0], [1, 0]]}]});
+        let show = json!({"id": "s", "duration": 100, "clips": [{"id": "c", "track": "all", "start": 0, "dur": 100, "effect": "solid"}]});
+        let mut play = Play::new(show, &layout, &[], None).unwrap();
+        let gap = 5000.0; // the server's clock is 5 s ahead of ours
+        set_clock(&mut play, &json!({"start_ms": now_ms() + 5000 - 30_000, "loop": true, "part": null}), gap);
+        assert!((play.from - 30.0).abs() < 0.1 && play.looping && play.part.is_none());
+        assert_eq!(safe_id(&json!("9168576e")), Some("9168576e"));
+        assert_eq!(safe_id(&json!("../x")), None);
+    }
+}
