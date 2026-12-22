@@ -39,11 +39,26 @@ fn safe_id(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
 }
 
+/// A song's beats and loudness; an older server only has the screens' shorter version
+fn analysis_of(base: &str, id: &str) -> Option<Value> {
+    let whole = get(base, &format!("/api/pc/analysis/{id}"));
+    whole.or_else(|| get(base, &format!("/api/shows/{id}/analysis"))).map(|a| a["analysis"].clone()).filter(Value::is_object)
+}
+
+/// The PC's lights as they are drawn here, for the house to add to its own list (docs/PC-LINK.md)
+fn drawings(layout: &Value, ids: &[String]) -> Vec<Value> {
+    let ours = |f: &&Value| f["deviceId"].as_str().is_some_and(|d| ids.iter().any(|i| i == d));
+    let keep = ["id", "name", "deviceId", "type", "count", "perLight", "size", "points", "segCounts"];
+    layout["fixtures"].as_array().into_iter().flatten().filter(ours)
+        .map(|f| Value::Object(keep.iter().filter(|k| !f[**k].is_null()).map(|k| (k.to_string(), f[*k].clone())).collect()))
+        .collect()
+}
+
 /// What a "play" answer asks for, ready to draw. `gap`: the server's clock minus ours, ms.
 fn joined(base: &str, answer: &Value, gap: f64) -> Option<Play> {
     let id = safe_id(&answer["show_id"])?;
     let show = get(base, &format!("/api/shows/{id}"))?;
-    let analysis = get(base, &format!("/api/shows/{id}/analysis"));
+    let analysis = analysis_of(base, id);
     let layout = get(base, "/api/layout")?;
     let groups = get(base, "/api/groups")?.as_array().cloned().unwrap_or_default();
     let mut play = Play::new(show, &layout, &groups, analysis.as_ref()).ok()?;
@@ -70,7 +85,19 @@ fn follow(app: &App, base: &str) -> Option<()> {
         return None; // OpenRGB hasn't been read yet: nothing to say hello with
     }
     let sent = now_ms() as f64;
-    let hello = post(base, "/api/pc/hello", &json!({"name": NAME, "lights": ids}), 3).ok()?;
+    let drawn = {
+        let all = lock(&app.state).lights.clone();
+        let mut store = lock(&app.store);
+        if web::place_new(&mut store, &all) {
+            let _ = store.save();
+        }
+        drawings(&store.data["layout"], &ids)
+    };
+    let hello = match post(base, "/api/pc/hello", &json!({"name": NAME, "lights": ids, "fixtures": drawn}), 3) {
+        Err(400) => post(base, "/api/pc/hello", &json!({"name": NAME, "lights": ids}), 3), // it didn't like a drawing
+        answer => answer,
+    }
+    .ok()?;
     let gap = hello["server_ms"].as_f64()? - (sent + now_ms() as f64) / 2.0;
     lock(&app.state).server_online = true;
     let since = Instant::now();
@@ -189,7 +216,7 @@ fn copy_show(app: &App, base: &str, id: &str) -> Option<()> {
     if !show.is_object() || !show["clips"].as_array().is_none_or(|c| c.iter().all(Value::is_object)) {
         return None;
     }
-    let analysis = get(base, &format!("/api/shows/{id}/analysis")).map(|a| a["analysis"].clone()).filter(Value::is_object);
+    let analysis = analysis_of(base, id);
     let dir = lock(&app.store).dir.join("media");
     if let Some(name) = show["audio"].as_str().and_then(|a| a.strip_prefix("/media/")).map(String::from) {
         if name.contains("..") || !web::is_media(&name) || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
@@ -339,6 +366,12 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_house_gets_only_our_lights_and_only_what_it_asks_for() {
+        let layout = json!({"fixtures": [{"id": "f", "deviceId": "pc-x", "count": 2, "handles": [[0, 0]], "points": [[0, 0], [1, 0]]}, {"id": "g", "deviceId": "gone"}]});
+        assert_eq!(drawings(&layout, &["pc-x".into()]), [json!({"id": "f", "deviceId": "pc-x", "count": 2, "points": [[0, 0], [1, 0]]})]);
+    }
 
     #[test]
     fn a_fan_keeps_its_size_when_its_count_changes() {

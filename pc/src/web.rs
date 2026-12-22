@@ -261,6 +261,27 @@ fn media(dir: &std::path::Path, name: &str) -> Reply {
     }
 }
 
+/// Find the beats of a show's song (needs ffmpeg) and keep them, unless the song was changed meanwhile
+fn find_beats(app: &App, id: &str) -> Result<Value, String> {
+    let song = |store: &Store| store.data["shows"].get(id).and_then(|s| s["audio"].as_str().map(String::from));
+    let (dir, audio, bars) = {
+        let store = lock(&app.store);
+        let bars: Vec<f64> = store.data["analysis"][id]["downbeats"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+        (store.dir.join("media"), song(&store).ok_or("This show has no music.")?, bars)
+    };
+    let name = audio.strip_prefix("/media/").filter(|n| is_media(n) && !n.contains(['/', '\\'])).ok_or("This show has no music.")?;
+    // on a thread of its own, so that a song it can't make sense of can't take anything else down
+    let path = dir.join(name);
+    let work = std::thread::spawn(move || showstopper_engine::analysis::analyze(&path, Some(&bars).filter(|b| !b.is_empty()).map(|b| b.as_slice())));
+    let found = work.join().map_err(|_| "The beats couldn't be found.".to_string())?.map_err(|e| e.replace(" on the server", ""))?;
+    let mut store = lock(&app.store);
+    if song(&store).as_deref() == Some(&audio) {
+        store.data["analysis"][id] = found.clone();
+        store.save().map_err(|_| "Couldn't save on this PC.")?;
+    }
+    Ok(found)
+}
+
 /// Addresses about saved things: everything that only reads or writes the store
 fn stored(store: &mut Store, lights: &[PcLight], away: &[String], method: &str, path: &[&str], body: &Value) -> Reply {
     let save = |store: &Store, v: Value| match store.save() {
@@ -483,6 +504,10 @@ pub fn handle(app: &Arc<App>, method: &str, url: &str, body: &[u8]) -> Reply {
                 let t = lock(&app.state).local.take().and_then(|p| p.position(Instant::now()));
                 ok(json!({"t": t.unwrap_or(0.0)}))
             }
+            ("POST", ["shows", id, "analyze"]) => match find_beats(app, id) {
+                Ok(found) => ok(json!({"analysis": found})),
+                Err(e) => fail(400, &e),
+            },
             (_, ["client-log"]) => ok(json!({})),
             ("POST", ["pc", "show"]) => {
                 if let Some(show) = app.show_window.get() {
@@ -498,7 +523,12 @@ pub fn handle(app: &Arc<App>, method: &str, url: &str, body: &[u8]) -> Reply {
                     let away: Vec<String> = st.lights.iter().filter(|l| !st.online(l)).map(|l| l.id.clone()).collect();
                     (st.lights.clone(), away)
                 };
-                stored(&mut lock(&app.store), &lights, &away, method, rest, &body)
+                let reply = stored(&mut lock(&app.store), &lights, &away, method, rest, &body);
+                if let ("POST", ["shows", id, "audio"], 200) = (method, rest, reply.status) {
+                    let (app, id) = (app.clone(), id.to_string());
+                    std::thread::spawn(move || find_beats(&app, &id)); // the screens keep asking until it's there
+                }
+                reply
             }
         },
         ["media", name] if method == "GET" => {

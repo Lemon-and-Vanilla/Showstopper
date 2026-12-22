@@ -5,7 +5,7 @@ A tray app that runs this PC's lights: shows made here, house shows that include
 
 ## Build
 
-    npm ci && npx vite build --outDir pc/web-dist --emptyOutDir     # in the repo's top folder
+    npm ci && npx vite build --outDir ../pc/web-dist --emptyOutDir     # in the repo's top folder
     cd pc && cargo build --release
 
 Run `showstopper-pc.exe` (`--hidden`: tray only; `--headless`: no tray or window, for testing).

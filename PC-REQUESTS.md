@@ -87,3 +87,11 @@ My commits use the same neutral author as the rest of the repo.
   extra field on a fixture; keep it if the PC's set moves to the server). For request 3 above, link to `/setup`, not `/pc`.
 - OpenRGB, read from its source: the **Nollie 8** is supported and only has a live mode, but its newest variants need a
   build newer than 1.1; the **GMMK 3** is not supported on the firmware it ships with.
+
+## 2026-12-22: your three answers are built in
+
+- `main` is merged; the engine check still gives 5,391 frames, 0 different.
+- Every hello now sends `fixtures`. After a 400 the PC says hello again without them, so one bad drawing can't cut it off.
+- A song's analysis comes from `/api/pc/analysis/{id}`, with the old address as the fallback.
+- Songs added on the PC are analyzed with `showstopper_engine::analysis` (ffmpeg was already on this PC).
+- The PC does not send `"pc": true` in its version: it adds its own House | Gaming switch, so a second link isn't needed.
