@@ -1,6 +1,6 @@
 //! Which of OpenRGB's devices are PC lights, how each is drawn in the layout, and how a drawn light's bulbs land on
 //! the device's LEDs. Every device is one light with its bulbs placed somewhere (docs/PLAN.md section 3).
-use crate::orgb::{Device, Zone, TYPE_BOARD, TYPE_GPU};
+use crate::orgb::{Device, Zone, TYPE_BOARD, TYPE_GPU, TYPE_KEYBOARD};
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
 
@@ -84,7 +84,7 @@ pub fn headers(devices: &[Device], counts: &Map<String, Value>) -> Vec<Header> {
     let mut out: Vec<Header> = vec![];
     for d in devices.iter().filter(|d| d.kind != TYPE_GPU && d.direct_mode().is_some()) {
         for (zone, z) in d.zones.iter().enumerate().filter(|(_, z)| z.max > z.min) {
-            let mut id = header_id(z);
+            let mut id = z.plug.clone().unwrap_or_else(|| header_id(z));
             while out.iter().any(|h| h.id == id) {
                 id.push_str("-2");
             }
@@ -96,14 +96,42 @@ pub fn headers(devices: &[Device], counts: &Map<String, Value>) -> Vec<Header> {
 }
 
 /// Which keyboard is "pc-keyboard" is remembered by its name (`known`): a second one listed before it doesn't take over
-/// its settings. The name of the one it is now.
+/// its settings. The name of the one it is now, if it is a real keyboard (a mouse mat can have a grid of lights too).
 pub fn keep_keyboard(devices: &mut [Device], known: Option<&str>) -> Option<String> {
     let boards: Vec<usize> = (0..devices.len()).filter(|i| devices[*i].kind != TYPE_GPU && devices[*i].direct_mode().is_some() && devices[*i].zones.iter().any(|z| z.matrix.is_some())).collect();
     let first = *boards.first()?;
-    if let Some(at) = boards.iter().find(|i| Some(devices[**i].name.as_str()) == known) {
+    let named = boards.iter().find(|i| Some(devices[**i].name.as_str()) == known);
+    if let Some(at) = named.or_else(|| boards.iter().find(|i| devices[**i].kind == TYPE_KEYBOARD)) {
         devices.swap(first, *at); // they are told apart by their number, not by their place here
     }
-    Some(devices[first].name.clone())
+    Some(&devices[first]).filter(|d| d.kind == TYPE_KEYBOARD).map(|d| d.name.clone())
+}
+
+/// The same for plugs, which can have one name on two devices. `owners`: plug id -> the name of its device. While that one
+/// is away a device never seen before stands in, so that a board OpenRGB calls something else now keeps its settings.
+/// Whether an owner was added.
+pub fn keep_plugs(devices: &mut [Device], owners: &mut Map<String, Value>) -> bool {
+    let (mut taken, mut added): (Vec<String>, bool) = (vec![], false);
+    for known in [true, false] {
+        for d in devices.iter_mut().filter(|d| d.kind != TYPE_GPU && d.direct_mode().is_some()) {
+            for z in d.zones.iter_mut().filter(|z| z.max > z.min && z.plug.is_none()) {
+                // "pc-channel-1", "pc-channel-1-2" and so on, up to the first that nobody has
+                let mut ids = vec![header_id(z)];
+                while owners.contains_key(&ids[ids.len() - 1]) || taken.contains(&ids[ids.len() - 1]) {
+                    ids.push(format!("{}-2", ids[ids.len() - 1]));
+                }
+                let id = ids.into_iter().find(|id| !taken.contains(id) && (!known || owners.get(id).is_some_and(|o| *o == d.name.as_str())));
+                let Some(id) = id else { continue };
+                if !owners.contains_key(&id) {
+                    owners.insert(id.clone(), json!(d.name));
+                    added = true;
+                }
+                taken.push(id.clone());
+                z.plug = Some(id);
+            }
+        }
+    }
+    added
 }
 
 /// `counts`: light id -> number of LEDs chosen for a header
@@ -344,7 +372,7 @@ mod tests {
 
     #[test]
     fn a_device_with_one_light_counts_but_not_the_boards_own_header() {
-        let one = |kind| Device { kind, name: "Thing".into(), modes: vec![("Direct".into(), 0)], zones: vec![Zone { name: "z".into(), count: 1, min: 1, max: 1, matrix: None }], ..Default::default() };
+        let one = |kind| Device { kind, name: "Thing".into(), modes: vec![("Direct".into(), 0)], zones: vec![Zone { name: "z".into(), count: 1, min: 1, max: 1, ..Default::default() }], ..Default::default() };
         let found = |d| lights(&[d], &Map::new()).into_iter().map(|l| (l.id, l.leds)).collect::<Vec<_>>();
         assert_eq!(found(one(6)), [("pc-thing".to_string(), 1)]); // a mouse that takes live colors
         assert!(found(one(TYPE_BOARD)).is_empty() && found(one(TYPE_GPU)).is_empty());

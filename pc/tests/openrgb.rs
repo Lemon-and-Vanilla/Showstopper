@@ -83,6 +83,23 @@ fn one_press_saves_the_mouse_one_color_and_only_when_it_is_there() {
 }
 
 #[test]
+fn nothing_is_painted_while_the_list_keeps_changing() {
+    let (port, rgb) = openrgb(vec![board(), strip(), mouse()]);
+    let app = pc("burst", port);
+    let pictures = || lock(&rgb).got.iter().filter(|g| g.0 == 1050).count();
+    let was = pictures();
+    until("they move", 6, || pictures() > was + 20);
+    let turn = || { let mut r = lock(&rgb); let mut d = r.devices.clone(); d.rotate_left(1); r.shift(d) };
+    turn();
+    std::thread::sleep(Duration::from_millis(100)); // one already on its way can't be called back
+    let was = pictures();
+    (0..8).for_each(|_| { turn(); std::thread::sleep(Duration::from_millis(100)) });
+    assert_eq!(pictures(), was);
+    until("they move again", 5, || pictures() > was + 20);
+    let _ = std::fs::remove_dir_all(lock(&app.store).dir.clone());
+}
+
+#[test]
 fn a_second_keyboard_or_hub_does_not_take_over_the_first() {
     let keys = |name| Dev { name, kind: 5, modes: vec![("Direct", 0)], active: 0, zones: vec![("Keyboard", 60, 60, 60)] };
     let hub = |name, now| Dev { name, zones: vec![("Channel 1", 0, 120, now)], ..board() };
@@ -105,6 +122,51 @@ fn a_second_keyboard_or_hub_does_not_take_over_the_first() {
     until("the new one is the keyboard", 5, || on("pc-keyboard").as_deref() == Some("New"));
     lock(&rgb).shift(vec![keys("New"), keys("Old")]); // no: OpenRGB was only slow to find it
     until("the old one is back in its place", 5, || on("pc-keyboard").as_deref() == Some("Old") && on("pc-keyboard-2").as_deref() == Some("New"));
+    let _ = std::fs::remove_dir_all(lock(&app.store).dir.clone());
+}
+
+#[test]
+fn a_hub_listed_first_or_alone_does_not_get_the_other_ones_plug() {
+    let hub = |name| Dev { name, zones: vec![("Channel 1", 0, 120, 0)], ..board() };
+    let (port, rgb) = openrgb(vec![hub("Hub A")]);
+    let app = pc("hubs", port);
+    lock(&app.store).data["settings"]["zones"] = json!({"pc-channel-1": 20, "pc-channel-1-2": 10});
+    let size = |name: &str| lock(&rgb).devices.iter().find(|d| d.name == name).map_or(0, |d| d.zones[0].3);
+    until("the first has its size", 6, || size("Hub A") == 20);
+    lock(&rgb).shift(vec![hub("Hub B"), hub("Hub A")]);
+    until("each has its own size", 6, || size("Hub A") == 20 && size("Hub B") == 10);
+    lock(&rgb).shift(vec![hub("Hub B")]); // the first is away
+    until("the second is given a size", 6, || size("Hub B") > 0);
+    assert_eq!(size("Hub B"), 10);
+    let _ = std::fs::remove_dir_all(lock(&app.store).dir.clone());
+}
+
+#[test]
+fn a_plug_that_is_switched_off_goes_dark_first() {
+    let lit = Dev { modes: vec![("Static", 0), ("Direct", 0)], zones: vec![("JRAINBOW1", 0, 240, 8)], ..board() };
+    let (port, rgb) = openrgb(vec![strip()]);
+    let app = pc("dark", port);
+    lock(&app.store).data["settings"]["zones"] = json!({"pc-jrainbow1": 0});
+    lock(&rgb).shift(vec![strip(), lit]);
+    until("the plug is off", 6, || lock(&rgb).devices[1].zones[0].3 == 0);
+    let got: Vec<_> = lock(&rgb).got.iter().filter(|g| g.1 == "Board" && g.0 >= 1000).map(|g| (g.0, g.2.clone())).collect();
+    assert_eq!(got.iter().map(|g| g.0).collect::<Vec<_>>(), [1100, 1050, 1000]);
+    assert!(got[1].1.len() == 38 && got[1].1[6..].iter().all(|b| *b == 0), "{:?}", got[1]);
+    let _ = std::fs::remove_dir_all(lock(&app.store).dir.clone());
+}
+
+#[test]
+fn the_mouse_gets_no_size_and_the_backlight_stays_as_the_list_shifts() {
+    let (port, rgb) = openrgb(vec![board(), mouse()]);
+    lock(&rgb).then = Some(vec![mouse(), board()]);
+    let app = pc("size", port);
+    let far = showstopper_pc::lights::PcLight { id: "pc-backlight".into(), name: "Backlight".into(), device: showstopper_pc::lights::OFF_BOARD, zone: 0, grid: None, leds: 5, header: false };
+    lock(&app.state).lights.push(far);
+    until("the board is painted", 6, || lock(&rgb).colors_for("Board") > 5);
+    std::thread::sleep(Duration::from_millis(2500)); // it has looked again
+    let wrong: Vec<_> = lock(&rgb).got.iter().filter(|g| g.1 == "Mouse" && g.0 >= 1000).map(|g| g.0).collect();
+    assert!(wrong.is_empty(), "the mouse was sent {wrong:?}");
+    assert!(lock(&app.state).lights.iter().any(|l| l.id == "pc-backlight"));
     let _ = std::fs::remove_dir_all(lock(&app.store).dir.clone());
 }
 

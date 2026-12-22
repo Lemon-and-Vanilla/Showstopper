@@ -380,7 +380,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("showstopper-strip-address-{}", std::process::id()));
         let app = Arc::new(App { store: std::sync::Mutex::new(crate::store::Store::open(dir.clone()).unwrap()), state: Default::default(), show_window: Default::default(), menu: Default::default() });
         // each time: how it says it is, then (after 1 s) what is said from its address, and the commands that came of it
-        let mut round = |bright: u64, said: &[Value], quit: bool| {
+        let round = |bright: u64, said: &[Value], quit: bool| {
             let near = UdpSocket::bind("127.0.0.1:0").unwrap();
             near.set_nonblocking(true).unwrap();
             let strip = Strip { s: near, to: far.local_addr().unwrap(), id: "ours".into() };

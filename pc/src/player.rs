@@ -293,8 +293,17 @@ impl App {
             let mut store = lock(&self.store);
             let known = store.data["settings"]["keyboard"].as_str().map(String::from);
             let now = lights::keep_keyboard(&mut devices, known.as_deref());
-            if now.is_some() && known.is_none() { // the first one ever: while it is away another stands in, and gives way again
+            let mut owners = store.data["settings"]["plugs"].as_object().cloned().unwrap_or_default();
+            let new_plug = lights::keep_plugs(&mut devices, &mut owners);
+            // the first one ever: while it is away another stands in, and gives way again
+            let new_keyboard = now.is_some() && known.is_none();
+            if new_keyboard {
                 store.data["settings"]["keyboard"] = json!(now);
+            }
+            if new_plug {
+                store.data["settings"]["plugs"] = Value::Object(owners.clone());
+            }
+            if new_keyboard || new_plug {
                 let _ = store.save();
             }
         }
@@ -327,7 +336,7 @@ impl App {
             let start: usize = d.zones[..h.zone].iter().map(|z| z.count).sum();
             let mut out = d.colors.clone();
             out.iter_mut().skip(start).take(d.zones[h.zone].count).for_each(|c| *c = [0; 3]);
-            client.paint(d, &out)?;
+            client.paint(&Device { active: d.direct_mode().unwrap_or(d.active), ..d.clone() }, &out)?; // it is in Direct by now
             std::thread::sleep(Duration::from_millis(200));
             if !client.still(d)? {
                 return Ok(());
@@ -338,7 +347,9 @@ impl App {
         if changed {
             std::thread::sleep(Duration::from_millis(700));
             devices = client.devices()?;
-            lights::keep_keyboard(&mut devices, lock(&self.store).data["settings"]["keyboard"].as_str());
+            let store = lock(&self.store);
+            lights::keep_keyboard(&mut devices, store.data["settings"]["keyboard"].as_str());
+            lights::keep_plugs(&mut devices, &mut store.data["settings"]["plugs"].as_object().cloned().unwrap_or_default());
         }
         let mut st = lock(&self.state);
         let others: Vec<PcLight> = st.lights.iter().filter(|l| l.device == lights::OFF_BOARD).cloned().collect();
@@ -359,10 +370,22 @@ impl App {
         crate::log::note("OpenRGB", "Connected.");
         let mut sent: HashMap<u32, (Vec<[u8; 3]>, Instant)> = HashMap::new();
         let mut scanned = Instant::now();
+        // OpenRGB changes its list many times in a row while it looks for devices. A picture already on its way at a
+        // change can land on another device, so nothing is sent until the list has been quiet for a moment.
+        let mut moved: Option<Instant> = None;
         loop {
             let started = Instant::now();
+            if client.list_changed()? {
+                client.changed = false;
+                moved = Some(started);
+            }
+            if moved.is_some_and(|m| m.elapsed() < Duration::from_millis(500)) {
+                self.tick(); // lights that don't need OpenRGB carry on
+                std::thread::sleep(Duration::from_millis(33).saturating_sub(started.elapsed()));
+                continue;
+            }
             let rescan = std::mem::take(&mut lock(&self.state).rescan);
-            if rescan || client.list_changed()? || scanned.elapsed() > Duration::from_secs(2) {
+            if rescan || moved.take().is_some() || scanned.elapsed() > Duration::from_secs(2) {
                 self.scan(&mut client)?;
                 scanned = Instant::now();
             }

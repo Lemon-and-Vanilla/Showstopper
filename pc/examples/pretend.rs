@@ -30,10 +30,10 @@ fn main() {
     let cells = names.iter().map(|k| if k.is_empty() { u32::MAX } else { led += 1; led - 1 }).collect();
     let keyboard = Device {
         index: 0, name: "Pretend keyboard".into(), kind: 5, modes: vec![("Direct".into(), 0)],
-        zones: vec![Zone { name: "Keyboard".into(), count: led as usize, min: led as usize, max: led as usize, matrix: Some((KEYS.len(), KEYS[0].len(), cells)) }],
+        zones: vec![Zone { name: "Keyboard".into(), count: led as usize, min: led as usize, max: led as usize, matrix: Some((KEYS.len(), KEYS[0].len(), cells)), plug: None }],
         leds: names.iter().filter(|k| !k.is_empty()).map(|k| format!("Key: {k}")).collect(), ..Default::default()
     };
-    let plug = |n: u8| Zone { name: format!("JRAINBOW{n}"), count: 0, min: 0, max: 240, matrix: None };
+    let plug = |n: u8| Zone { name: format!("JRAINBOW{n}"), count: 0, min: 0, max: 240, matrix: None, plug: None };
     let board = Device { index: 1, name: "Pretend board".into(), modes: vec![("Direct".into(), 0)], zones: vec![plug(1), plug(2)], ..Default::default() };
     let devices = vec![keyboard, board];
     {

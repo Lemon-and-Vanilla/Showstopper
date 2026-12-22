@@ -24,6 +24,7 @@ const SET_CUSTOM_MODE: u32 = 1100;
 
 pub const TYPE_BOARD: i32 = 0;
 pub const TYPE_GPU: i32 = 2;
+pub const TYPE_KEYBOARD: i32 = 5;
 const TYPE_MOUSE: i32 = 6;
 
 #[derive(Debug, Clone, Default)]
@@ -34,6 +35,8 @@ pub struct Zone {
     pub max: usize,
     /// (rows, columns, cell -> LED index within the zone, u32::MAX where there is no key)
     pub matrix: Option<(usize, usize, Vec<u32>)>,
+    /// the id of the light on it, for a plug whose length we choose (`lights::keep_plugs`)
+    pub plug: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -66,7 +69,8 @@ impl Device {
 
 pub struct Client {
     s: TcpStream,
-    changed: bool,
+    /// it said so since the last look; whoever has taken note may clear it
+    pub changed: bool,
 }
 
 fn bad(what: &str) -> io::Error {
