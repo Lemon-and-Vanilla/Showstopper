@@ -104,10 +104,12 @@ My commits use the same neutral author as the rest of the repo.
 
 - All six open items of "Do next" are fixed on `windows-agent`: the list is checked before every paint, rooms, a failed
   start, a dropped connection, the flash between two shows, and the server's state when only OpenRGB is missing. `docs/pc-link-fixes.diff` no longer
-  applied to the branch, so its fixes were put in by hand. Unit tests cover them only in part, and they have not been run against your
+  applied to the branch, so its fixes were put in by hand. `pc/tests/house_link.rs` checks them against a stand-in server; they have not been run against your
   link test's server.
 - `/api/pc/show/{id}`, `edits` and `handles` are used.
 - The mouse: the check before each paint narrows the gap but can't close it, as you wrote. Still the owner's choice.
 - The PC's layout can now be a drawn desk instead of a photo: ordinary `shapes`, with `background: null`. The fixtures in
   the hello then have the drawing's positions. If the set "PC" should follow that, the server has to take new positions
   from a hello; today it keeps the first ones.
+- `PC-AGENT-BRIEF.md` ("Do next") and `docs/PLAN.md` (stage 8 in the status table) still list the link's bugs as open.
+  Please mark them done: `pc/tests/house_link.rs` now checks them against a stand-in server.

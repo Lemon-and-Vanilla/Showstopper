@@ -7,11 +7,18 @@ and the looks saved for the whole desk; `/devices` the editor for each device's 
 
 ## Build
 
-    npm ci && npx vite build --outDir ../pc/web-dist --emptyOutDir     # in the repo's top folder
-    cd pc && cargo build --release
+    npm ci                                                 # in the repo's top folder
+    npx vite build --outDir ../pc/web-dist --emptyOutDir
+    cd pc
+    cargo build --release
+
+Put it on this PC, starting with Windows, with `install.ps1` (`-Undo`: back to the version before; `-Remove`: take it
+off, your shows are kept). For beats in songs added here, `ffmpeg` must be on the PATH. The Govee strip needs LAN
+Control switched on in the Govee app.
 
 Run `showstopper-pc.exe` (`--hidden`: tray only; `--headless`: no tray or window, for testing).
-OpenRGB must be running with its SDK server on. Data is in `%APPDATA%\Showstopper`.
+OpenRGB must be running with its SDK server on. Data is in `%APPDATA%\Showstopper`: `data.json`, the copy before it
+(`data.json.bak`), one copy a day for a week (`days/`), and `log.txt`, which says what went wrong and when.
 
 Try the screens without touching a real light (pretend keyboard, fan and backlight, its own data folder):
 
