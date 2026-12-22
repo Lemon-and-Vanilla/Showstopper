@@ -250,11 +250,11 @@ function inspectLight(card: Card) {
   const k = $<HTMLInputElement>(".li-k", b);
   k.oninput = () => { handMade(); card.send({ kelvin: +k.value }); };
 
-  fillEffects(card, I.section(wled ? "Effects and presets" : "Govee scenes"));
+  if (d.kind !== "pc") fillEffects(card, I.section(wled ? "Effects and presets" : "Govee scenes"));
 
-  const via = wled ? `Wi-Fi, ${d.ip}` : [d.lan ? `LAN${d.ip ? ", " + d.ip : ""}` : null, d.cloud ? "Govee cloud" : null].filter(Boolean).join(" + ");
+  const via = d.kind === "pc" ? "The PC" : wled ? `Wi-Fi, ${d.ip}` : [d.lan ? `LAN${d.ip ? ", " + d.ip : ""}` : null, d.cloud ? "Govee cloud" : null].filter(Boolean).join(" + ");
   const c = I.section("About this light");
-  c.insertAdjacentHTML("beforeend", `<div class="kv"><span>Kind</span><span>${wled ? "WLED" : `Govee ${esc(d.sku || "")}`}</span></div>
+  c.insertAdjacentHTML("beforeend", `<div class="kv"><span>Kind</span><span>${d.kind === "govee" ? `Govee ${esc(d.sku || "")}` : kindName(d)}</span></div>
     <div class="kv"><span>Connected by</span><span>${esc(via || "–")}</span></div>
     <div class="kv"><span>Room</span><span>${esc(d.room || "Other")}</span></div>
     <div class="kv"><span>Status</span><span class="tag li-status"></span></div>
@@ -290,7 +290,8 @@ function syncLight(card: Card, all = false) {
   tag.textContent = dead ? deadText(st) : cloudOnly ? "Online, says the Govee cloud" : "Reachable";
   tag.className = "tag li-status " + (dead ? "warn" : "ok");
   $(".li-err", body).title = (dead && st.error) || "";   // (the technical reason, for whoever wants it)
-  $(".li-err", body).textContent = dead ? (/local key|Govee cloud/.test(st.error || "") ? st.error!   // (a key or the cloud is the trouble, not power or Wi-Fi)
+  $(".li-err", body).textContent = dead ? (st.pc === null ? "It comes back when the PC is on and Showstopper is running there."
+    : /local key|Govee cloud/.test(st.error || "") ? st.error!   // (a key or the cloud is the trouble, not power or Wi-Fi)
     : "Check that it has power and is on the Wi-Fi, then press Refresh. If its address has changed, Find lights will pick it up.") : st.scene ? `Scene: ${st.scene}`
     : card.sentByCloud ? "Sent through the Govee cloud. It can't confirm the light changed." : "";
   const fx = (sel: string, v: number | undefined) => {

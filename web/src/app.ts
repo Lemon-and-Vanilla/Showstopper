@@ -21,12 +21,15 @@ export interface LightState {
   on?: boolean; brightness?: number; kelvin?: number | null; color?: RGB | null; online?: boolean; error?: string; scene?: string;
   /** a Tuya light with no local key saved: there, but nothing can be said to it yet (not "not answering") */
   needs_key?: boolean;
+  /** a PC's own light, as the house server sees it: the name of its PC, null while that PC is off or away */
+  pc?: string | null;
   effect?: number; palette?: number; speed?: number; intensity?: number;
 }
-/** A light that should answer and doesn't (one still waiting for its local key isn't counted: it can't be asked). */
-export const gone = (st: LightState | undefined) => st?.online === false && !st.needs_key;
+/** A light that should answer and doesn't (one still waiting for its local key isn't counted: it can't be asked; nor
+ *  is one whose PC is off). */
+export const gone = (st: LightState | undefined) => st?.online === false && !st.needs_key && st.pc !== null;
 /** What a light that can't be reached is called: why, when that is known. */
-export const deadText = (st: LightState) => (st.needs_key ? "Needs its local key" : "Not answering");
+export const deadText = (st: LightState) => (st.needs_key ? "Needs its local key" : st.pc === null ? "PC is off" : "Not answering");
 /** A saved scene: every light's state at the time. A picture scene also has the lights it controls, a color per bulb
  *  ("rrggbb" runs, per fixture) and one color per light that isn't on the house (scenes.py). */
 export interface Scene { id: string; name: string; states: Record<string, LightState>;
@@ -358,8 +361,8 @@ export function openDialog(id: string, setup?: (form: Fields) => void) {
   });
 }
 
-/** "WLED", "Govee" or "Tuya": what kind of light, in a word. */
-export const kindName = (d: Device | undefined) => d?.kind === "wled" ? "WLED" : d?.kind === "tuya" ? "Tuya" : "Govee";
+/** "WLED", "Tuya", "PC" or "Govee": what kind of light, in a word. */
+export const kindName = (d: Device | undefined) => d?.kind === "wled" ? "WLED" : d?.kind === "tuya" ? "Tuya" : d?.kind === "pc" ? "PC" : "Govee";
 
 /** Shows a dialog's Tuya-only fields (local key …) when `on`, and makes the key required only then. */
 function tuyaFields(form: HTMLElement, on: boolean, keyRequired: boolean) {
@@ -584,7 +587,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 let pageBuild = "", dismissedBuild = "";
 async function checkVersion() {
   try {
-    const { build, beta, rebuild } = await api("GET", "/api/version");
+    const { build, beta, rebuild, pc } = await api("GET", "/api/version");
+    $("#btn-pc").classList.toggle("hidden", !pc);     // (only the PC program says it's one)
     showBeta(beta || []);
     showRebuild(rebuild);
     if (!build) return;

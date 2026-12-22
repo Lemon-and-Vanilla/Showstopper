@@ -23,6 +23,9 @@ the same origin as the page.
 The shapes the screens expect are in `web/src/types.ts` and `web/src/globals.d.ts`. The effects list is
 `engine/src/effects.json`.
 
+`GET /api/version` with `"pc": true` in it shows a "PC settings" link to `/pc` in the sidebar. A light of kind `pc` is
+labelled "PC".
+
 The addresses they use (`{}` is an id; list made by `tools/export-desktop.sh` from the code):
 
 - `/api/alerts`

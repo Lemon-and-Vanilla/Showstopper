@@ -1,6 +1,6 @@
 /* Automation lanes and the list of timeline tracks. */
 import { LayoutPreview } from "../layout";
-import { devices, toast } from "../app";
+import { devices, kindName, toast } from "../app";
 import { AUTO_KINDS, autoShape } from "./automation";
 import type { AutomationKindInfo } from "./automation";
 import { S } from "./state";
@@ -212,7 +212,7 @@ export function baseTracks(): Track[] {
       sub: g.members.map(fixtureName).join(", ") })),
     ...LayoutPreview.fixtures().filter(f => mine.has(f.id)).flatMap(f => {
       const dev = devices.find(d => d.id === f.deviceId);
-      const own: Track = { id: f.id, name: f.name, light: true, sub: dev ? `${dev.kind === "wled" ? "WLED" : "Govee"} · ${f.type === "tree" ? `${f.count} LEDs` : `${f.count} lights${+(f.perLight ?? 1) > 1 ? ` × ${f.perLight} bulbs` : ""}`}` : "Not linked to a light" };
+      const own: Track = { id: f.id, name: f.name, light: true, sub: dev ? `${kindName(dev)} · ${f.type === "tree" ? `${f.count} LEDs` : `${f.count} lights${+(f.perLight ?? 1) > 1 ? ` × ${f.perLight} bulbs` : ""}`}` : "Not linked to a light" };
       return [own, ...lightParts(f)];
     })];
 }

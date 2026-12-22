@@ -1617,7 +1617,7 @@ export let LayoutPreview: {
   window.LayoutSettings = {
     controllers() {
       return [...new Set(layout.fixtures.map(f => f.deviceId as string).filter(Boolean))].map(deviceById)
-        .filter((d): d is Device => !!d).map(d => {
+        .filter((d): d is Device => !!d && d.kind !== "pc").map(d => {
         const whole = (layout.fixtures.find(x => x.deviceId === d.id && x.goveeMode)?.goveeMode || "segments") !== "segments";
         const delay = Number(layout.controllers?.[d.id]?.delay) || undefined;
         if (d.kind === "tuya") return { id: d.id, name: d.name, note: "Tuya: one color, 1–30 (blank = 8)", editable: true,
@@ -1645,7 +1645,7 @@ export let LayoutPreview: {
   const WLED_FPS = 30, GOVEE_DEFAULT_FPS = 10, GOVEE_WHOLE_FPS = 4, TUYA_FPS = 8;
   function lightRate(f: Item | undefined) {
     const dev = f && devices.find(d => d.id === f.deviceId);
-    if (!dev || dev.kind === "wled") return WLED_FPS;
+    if (!dev || dev.kind === "wled" || dev.kind === "pc") return WLED_FPS;
     if (dev.kind === "tuya") {
       const fps = parseInt(String(layout.controllers?.[dev.id]?.fps ?? ""), 10);
       return fps > 0 && fps <= 30 ? fps : TUYA_FPS;

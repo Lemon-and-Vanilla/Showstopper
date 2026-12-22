@@ -1,7 +1,7 @@
-# The PC program and the server (stage 8) · a proposal
+# The PC program and the server (stage 8)
 
-**Status:** proposal from the server side, 2026-12-21. Built on the beta only (`beta/src/pc.rs`), and not live. It
-needs a yes from the owner or the project manager, and from the Windows agent, before either side builds on it. Change
+**Status:** built on the beta only (`beta/src/pc.rs`), not live. The Windows agent accepted it on 2026-12-21 and asked
+for `fixtures` in the hello and the whole song analysis; both are in. The owner's OK is still to come. Change
 anything below by asking, the same way as for the engine (docs/PLAN.md section 7).
 
 ## What it has to do (docs/PLAN.md, stage 8)
@@ -15,7 +15,7 @@ anything below by asking, the same way as for the engine (docs/PLAN.md section 7
 (the beta's :8081 now, :8080 after the switch-over), the same API the browser uses.
 
 **The PC plays the show itself.** Server and PC run the same engine, so the server only says *which show, and from
-when*. The PC fetches the show (`GET /api/shows/{id}`) and its song's beats (`GET /api/shows/{id}/analysis`) and draws
+when*. The PC fetches the show (`GET /api/shows/{id}`) and its song's beats and loudness (`GET /api/pc/analysis/{id}`) and draws
 it on its own lights.
 
 ### Online or offline
@@ -25,18 +25,41 @@ connection to the server."* Once it answers again, they show everything, as in t
 
 ### 1. Hello
 
-`POST /api/pc/hello` `{"name": "Gaming PC", "lights": ["<light id>", ...]}` → `{"ok": true, "server_ms": <ms>}`
+`POST /api/pc/hello` `{"name": "Gaming PC", "lights": ["<light id>", ...], "fixtures": [<layout light>, ...]}` → `{"ok": true, "server_ms": <ms>}`
 
 - `name`: letters, digits, spaces, `-` or `_`, up to 40.
-- `lights`: the ids of the PC's lights as they appear in the server's lights list (`GET /api/devices`). How PC lights get
-  into that list is for the Windows agent to propose (stage 6/7): one light per device, with its bulbs placed in the PC
-  set's layout, like every other light.
+- `lights`: the ids of the PC's lights as they appear in the server's lights list (`GET /api/devices`).
+- `fixtures` (may be left out): each light as the PC draws it: `{"id", "name", "deviceId", "type": "string", "count",
+  "perLight", "size", "points", "segCounts"}`. `deviceId` must be one of `lights`. Ids: letters, digits, `-`, `_`, up
+  to 60. Anything else in it is dropped. One that isn't drawn right refuses the whole hello (400, saying which).
+  - A light the server doesn't know yet is added with kind `pc`, room "PC", and placed in the set **"PC"** (id `vpc`,
+    made if it isn't there). A show includes it once the owner picks that set.
+  - A light it knows is left alone: its name, place and bulb count are the house's from then on. If its bulb count
+    changed on the PC, keep spreading the server's bulbs over the real ones, or have the owner remove the light on the
+    house's Lights tab: the next hello adds it afresh.
+  - A light the owner chose to **ignore** stays out. An id that belongs to a house light is never taken over.
+- Sending the hello again is harmless, so always send `fixtures`. "Refresh the copy" on the beta drops the PC's lights;
+  `next` then answers 404, and the hello that follows puts them back.
 - Send it at start, and again whenever the lights change or `next` answers 404 (the server restarted).
 
 `GET /api/pc` → `{"pcs": [{"name", "lights", "online"}]}`, where `online` means asked within the last 15 s. The house
 screens can use it to show that the PC is there. In the house's lights list (`GET /api/devices`), a light of kind
-`"pc"` shows `"state": {"online": true, "pc": "Gaming PC"}` while its PC is online, and `{"online": false}` otherwise:
+`"pc"` shows `"state": {"online": true, "pc": "Gaming PC"}` while its PC is online, and `{"online": false, "pc": null}` otherwise ("PC is off", not a fault):
 the server never drives a PC light itself.
+
+The server can't change a PC light: its switches on the house's Lights tab answer "This light is on the PC. Change it
+in Showstopper there."
+
+### A song's whole analysis
+
+`GET /api/pc/analysis/{show id}` → `{"analysis": {"bpm", "beats", "downbeats", "onsets", "duration", "fps", "energy",
+"bass", ...} or null}`. It's everything `Music::new` reads. (`/api/shows/{id}/analysis` stays as it is, for the screens:
+the loudness is large and they don't use it. Only the beta has the new address, so when copying from :8080 fall back
+to the old one on a 404.)
+
+For songs added on the PC, `showstopper_engine::analysis` finds the same beats as the server: `analyze(path, keep)`
+needs `ffmpeg` on the PATH; `analyze_samples(full, bass, keep)` takes 16-bit mono samples at 8 kHz, `bass` being the
+same song through `lowpass=f=150,lowpass=f=150`.
 
 ### 2. What to play
 
@@ -84,6 +107,7 @@ set is picked" means the same thing everywhere.
 - with the PC set picked it gives "play" from the right moment;
 - a seek is passed on at once;
 - small timing wobbles are not;
+- drawn lights join once, in the PC set; a bad drawing, a house light's id and an ignored light are kept out;
 - the house's lights list shows the PC's lights online.
 
 Over real HTTP, `tools/pc_client.py` (a stand-in for the PC that prints what it's told) against the beta: it heard
