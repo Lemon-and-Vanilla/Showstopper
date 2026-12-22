@@ -176,15 +176,11 @@ pub fn run(app: Arc<App>) {
     });
 }
 
-/// The way to the house screens: straight there when the server answers, otherwise say so and keep trying
-pub fn door(app: &App) -> String {
-    let base = server(&lock(&app.store)).filter(|b| !b.contains(['"', '<', '>', '\'', ' ']));
-    let (refresh, words) = match base {
-        Some(b) if agent(3).get(&format!("{b}/api/version")).call().is_ok() => (format!("0;url={b}/"), "Opening the house…"),
-        Some(_) => ("5".to_string(), NO_SERVER),
-        None => ("5".to_string(), "No server address yet. Add it under Gaming modes."),
-    };
-    format!("<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=\"{refresh}\"><title>House · Showstopper</title><body style=\"font:18px 'Segoe UI';background:#0f1218;color:#e8eaf0;padding:3rem\"><p>{words}</p><p><a style=color:#8ab4ff href=/setup>Back to Gaming</a></p>")
+/// Where the house screens are and whether they answer now, for the page that waits for them (ui/house.html)
+fn door(app: &App) -> Value {
+    let base = server(&lock(&app.store));
+    let there = base.as_ref().is_some_and(|b| agent(3).get(&format!("{b}/api/version")).call().is_ok());
+    json!({"server": base, "there": there})
 }
 
 fn settings(app: &App) -> Value {
@@ -616,6 +612,7 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
             }
         }
         ("POST", ["looks", id]) => if looks::use_look(app, id) { reply(200, settings(app)) } else { reply(404, json!({"error": "That look isn't there any more."})) },
+        ("GET", ["house"]) => reply(200, door(app)),
         ("GET", ["house", "shows"]) => match base.and_then(|b| get(&b, "/api/shows")) {
             Some(list) => reply(200, list),
             None => reply(502, json!({"error": NO_SERVER})),

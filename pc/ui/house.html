@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>House · Showstopper</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/pc.css">
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--ink); }
+  main { width: min(420px, 100vw - 48px); text-align: center; }
+  svg { width: 220px; overflow: visible; }
+  .home { fill: var(--surface); stroke: var(--line); stroke-width: 2; stroke-linejoin: round; }
+  .bulb { fill: var(--surface-3); }
+  .there .bulb, .bulb.on { fill: var(--c); filter: drop-shadow(0 0 6px var(--c)); }
+  h1 { margin: var(--s5) 0 var(--s2); }
+  p { margin: 0 0 var(--s5); color: var(--ink2); line-height: 1.5; }
+  .btns { justify-content: center; }
+  #where { margin: var(--s5) 0 0; font-size: 13px; }
+</style>
+</head>
+<body>
+<main hidden>
+<svg viewBox="0 0 220 130" aria-hidden="true"><path class="home" d="M50 62v62h120V62L110 14z"/><path class="home" d="M98 124V92h24v32zM66 78h20v18H66zM134 78h20v18h-20z"/><g id="bulbs"></g></svg>
+<h1 id="title"></h1>
+<p id="words" role="status"></p>
+<div class="btns"><button class="btn primary" id="again">Try now</button><a class="btn" href="/setup">Go to Gaming</a></div>
+<p id="where"></p>
+</main>
+<script>
+const $ = (s) => document.querySelector(s), COLORS = ["#ff4b5c", "#ffb01f", "#4fd675", "#45aaff", "#b36bff"];
+// a string of lights along the roof: one lights up at each try
+const bulbs = Array.from({ length: 13 }, (_, i) => {
+  const c = document.createElementNS("http://www.w3.org/2000/svg", "circle"), t = i / 6 - 1;
+  c.setAttribute("cx", 110 + t * 72); c.setAttribute("cy", 12 + Math.abs(t) * 58); c.setAttribute("r", 4);
+  c.setAttribute("class", "bulb"); c.style.setProperty("--c", COLORS[i % 5]);
+  $("#bulbs").append(c);
+  return c;
+});
+let tries = 0, timer = 0;
+function say(title, words, where = "") {
+  $("#title").textContent = title;
+  if ($("#words").textContent !== words) $("#words").textContent = words;
+  $("#where").textContent = where;
+  $("main").hidden = false;
+}
+async function look() {
+  clearTimeout(timer);
+  $("#again").disabled = true;
+  const s = await fetch("/api/pc/house").then((r) => r.json()).catch(() => null);
+  $("#again").disabled = false;
+  bulbs.forEach((b, i) => b.classList.toggle("on", i === tries % bulbs.length));
+  tries++;
+  if (s?.there) {
+    $("main").classList.add("there");
+    if (!$("main").hidden) say("Opening the house…", "");
+    location.replace(s.server + "/");
+    timer = setTimeout(look, 8000); // it went away again before its page came
+    return;
+  }
+  $("main").classList.remove("there");
+  if (s && !s.server) {
+    say("Where is the house?", "Showstopper doesn't know your server's address yet. Add it on the Modes page.");
+    $("#again").hidden = true;
+    return;
+  }
+  say("Can't reach the house", "Your Showstopper server isn't answering. This page keeps trying and opens the house by itself. Your PC's own lights still work.", s ? `Looking for ${s.server.replace(/^https?:\/\//, "")}` : "");
+  timer = setTimeout(look, 3000);
+}
+$("#again").onclick = look;
+look();
+</script>
+</body>
+</html>

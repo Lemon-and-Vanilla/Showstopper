@@ -11,3 +11,4 @@ pub mod govee;
 pub mod music;
 pub mod house;
 pub mod web;
+pub mod window;

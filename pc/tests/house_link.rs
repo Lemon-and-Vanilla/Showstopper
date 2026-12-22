@@ -179,5 +179,9 @@ fn the_server_counts_as_there_without_openrgb_and_as_gone_when_it_is() {
     until("connected without a light", 3.0, || lock(&app.state).server_online);
     lock(&app.store).data["settings"]["server"] = json!("http://127.0.0.1:9");
     until("gone", 8.0, || !lock(&app.state).server_online);
+    let door = || serde_json::from_slice::<Value>(&showstopper_pc::web::handle(&app, "GET", "/api/pc/house", b"").body).unwrap();
+    assert_eq!(door(), json!({"server": "http://127.0.0.1:9", "there": false}));
+    lock(&app.store).data["settings"]["server"] = json!(base);
+    assert_eq!(door(), json!({"server": base, "there": true}));
     done(app);
 }

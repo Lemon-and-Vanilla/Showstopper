@@ -16,6 +16,7 @@ wasapi = "0.28"
 sysinfo = "0.37"
 socket2 = "0.6"
 tauri = { version = "2", features = ["tray-icon"] }
+webview2-com = "0.39" # the version tauri uses
 
 
 [build-dependencies]

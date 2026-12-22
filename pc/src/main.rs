@@ -3,7 +3,7 @@
 
 use showstopper_pc::player::{lock, App};
 use showstopper_pc::store::Store;
-use showstopper_pc::{desk, govee, house, log, looks, orgb, web};
+use showstopper_pc::{desk, govee, house, log, looks, orgb, web, window};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -19,7 +19,11 @@ fn open(handle: &AppHandle, path: &str) {
         let _ = w.set_focus();
     } else {
         // the script also runs on the house screens, adding the House / Gaming switch there; they get no access to the app
-        let _ = WebviewWindowBuilder::new(handle, "main", WebviewUrl::External(url)).initialization_script(include_str!("../ui/hook.js")).title("Showstopper").inner_size(1280.0, 860.0).build();
+        let made = WebviewWindowBuilder::new(handle, "main", WebviewUrl::External(url)).initialization_script(include_str!("../ui/hook.js")).title("Showstopper").inner_size(1280.0, 860.0)
+            .background_color(tauri::window::Color(11, 13, 16, 255)).build(); // no white flash before the first page
+        if let Ok(w) = made {
+            window::own_error_page(&w, format!("http://127.0.0.1:{}/pc/house", web::PORT).parse().expect("own address"));
+        }
     }
 }
 

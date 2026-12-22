@@ -19,6 +19,7 @@ const PC_PAGE: &str = include_str!("../ui/pc.html");
 const SETUP_PAGE: &str = include_str!("../ui/setup.html");
 const DEVICES_PAGE: &str = include_str!("../ui/devices.html");
 const FIND_PAGE: &str = include_str!("../ui/find.html");
+const HOUSE_PAGE: &str = include_str!("../ui/house.html");
 const PC_LIGHTS: &str = include_str!("../ui/lights.js");
 const PC_STYLE: &str = include_str!("../ui/pc.css");
 const PC_HOOK: &str = include_str!("../ui/hook.js");
@@ -552,7 +553,7 @@ pub fn handle(app: &Arc<App>, method: &str, url: &str, body: &[u8]) -> Reply {
         }
         ["pc"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: PC_PAGE.into() },
         ["setup"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: SETUP_PAGE.into() },
-        ["pc", "house"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: house::door(app).into() },
+        ["pc", "house"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: HOUSE_PAGE.into() },
         ["devices"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: DEVICES_PAGE.into() },
         ["find"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: FIND_PAGE.into() },
         ["pc-lights.js"] if method == "GET" => Reply { status: 200, kind: kind_of("x.js"), body: PC_LIGHTS.into() },
