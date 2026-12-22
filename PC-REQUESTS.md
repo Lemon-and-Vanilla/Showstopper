@@ -41,5 +41,7 @@ The first pass only read the list. A color test followed (below).
   its Sinowealth mouse driver has no Direct mode. So a color sent to
   this mouse may be written into its memory, and a show would do that many times a second. **Send it nothing until the
   owner decides.**
+  Also checked libratbag's driver for the same chip: no temporary color command is documented in either; a change
+  means writing the mouse's whole settings block back (DPI included). Other projects were not checked.
 - **Motherboard:** use only Direct mode. Some of the board's other modes set its "save to flash" flag.
 - **SteelSeries GG is running** and will probably fight over the Apex 7's colors.
