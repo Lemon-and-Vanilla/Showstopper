@@ -70,7 +70,7 @@ fn spot(l: &PcLight, there: &[Value]) -> Option<Vec<[f64; 2]>> {
         Shape::Ring => vec![ring(245.0, 300.0, 84.0), ring(245.0, 614.0, 74.0), ring(1500.0, 180.0, 64.0), ring(1500.0, 360.0, 64.0), ring(1500.0, 540.0, 64.0)],
         Shape::Strip => vec![line(30.0), line(652.0), line(10.0)],
     };
-    places.into_iter().find(|p| !there.iter().any(|f| f["handles"][0] == json!(p[0])))
+    places.into_iter().find(|p| !there.iter().any(|f| (0..2).all(|i| f["handles"][0][i].as_f64().is_some_and(|v| (v - p[0][i]).abs() < 1.0))))
 }
 
 /// Whether the drawing is shown, not the photo

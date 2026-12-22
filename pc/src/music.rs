@@ -97,6 +97,13 @@ fn processes(apps: &[String]) -> Vec<u32> {
         .collect()
 }
 
+/// Whether this PC makes any sound just now
+pub fn playing() -> bool {
+    let _ = wasapi::initialize_mta();
+    let peak = || wasapi::DeviceEnumerator::new()?.get_default_device(Direction::Render)?.get_audiometerinformation()?.get_peak_value();
+    peak().is_ok_and(|p| p > 0.0005)
+}
+
 pub fn capture(pid: u32, on: &AtomicBool, level: &Mutex<HashMap<u32, Sound>>) -> Result<(), Box<dyn std::error::Error>> {
     let _ = wasapi::initialize_mta();
     let format = WaveFormat::new(32, 32, SampleType::Float, 48000, 2, None);
@@ -260,7 +267,7 @@ impl Motion {
         self.rest += dt;
         let jump = s.level > self.usual + 0.25 && self.rest > 0.15;
         self.usual += (s.level - self.usual) * (dt * 3.0).min(1.0);
-        let hit = if t.hear == "bass" { s.beats != self.beats } else { jump };
+        let hit = if t.hear == "bass" { s.beats != self.beats && s.beats > 0 } else { jump };
         self.beats = s.beats;
         self.hits.iter_mut().for_each(|h| h.0 += dt * t.pace);
         while self.hits.back().is_some_and(|h| h.0 > RING) {

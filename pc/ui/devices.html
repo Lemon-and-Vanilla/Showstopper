@@ -366,7 +366,7 @@ function fitted(from, to) {
   return px;
 }
 /** The device a saved design was drawn on, or one just like it */
-const drawnOn = (d) => { const same = lights.find((l) => l.shape === d.shape && l.px.length === d.px.length); return same ? { ...same, px: d.px } : { id: "saved", shape: d.shape === "grid" ? "strip" : d.shape || "strip", px: d.px }; };
+const drawnOn = (d) => { const same = lights.find((l) => (!d.shape || l.shape === d.shape) && l.px.length === d.px.length); return same ? { ...same, px: d.px } : { id: "saved", shape: d.shape === "grid" ? "strip" : d.shape || "strip", px: d.px }; };
 
 const TABS = {
   colors(l) {

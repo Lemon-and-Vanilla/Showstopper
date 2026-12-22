@@ -379,6 +379,8 @@ pub struct Live {
     load: f32,
     /// how far the lights have come back from being dimmed: 1 is all the way
     present: Option<f32>,
+    /// while nobody touches the PC: when its sound was last asked about, and last heard
+    sound: Option<(Instant, Instant)>,
     /// the effects playing: what each was made from, and the show it became (None when it can't be drawn)
     plays: HashMap<String, (Value, Option<Play>)>,
 }
@@ -445,6 +447,7 @@ impl Live {
         let mut out = Colors::new();
         let across = desk.and_then(|(fx, layout)| self.play("", json!([fx, layout["fixtures"]]), || effect_show(fx, layout, "all")));
         let dimmed = |px: Vec<[u8; 3]>, k: f32| px.into_iter().map(|c| c.map(|v| (v as f32 * k).round() as u8)).collect::<Vec<_>>();
+        let busy = all.iter().any(|l| idle[&l.id]["fx"]["kind"] == "busy").then(|| self.cpu()).unwrap_or_default();
         for l in all {
             let v = &idle[&l.id];
             let fx = &v["fx"];
@@ -455,7 +458,7 @@ impl Live {
                     let made = self.play(&l.id, json!([fx, l.leds]), || effect_show(fx, &alone(l), &l.id));
                     made.and_then(|mut m| m.remove(&l.id)).map_or_else(|| still(l), |px| dimmed(px, k))
                 }
-                (_, Some("busy")) => dimmed(vec![load_color(self.cpu()); lights::bulbs(l)], k),
+                (_, Some("busy")) => dimmed(vec![load_color(busy); lights::bulbs(l)], k),
                 (_, Some(kind)) => moved(l, kind, ((t * speed) % 3600.0) as f32 * if fx["back"] == true { -1.0 } else { 1.0 }, &still(l)),
                 _ => still(l),
             };
@@ -483,7 +486,7 @@ impl Live {
     pub fn typing(&mut self, l: &PcLight, v: &Value, names: impl FnOnce() -> Vec<Option<String>>, px: &mut [[u8; 3]]) {
         let (Some((_, wide)), Some(how), k) = (l.grid, Typing::of(&v["typing"]), power(v)) else { return };
         if k == 0.0 {
-            return;
+            return self.forget_keys(); // off: what is typed now isn't shown later
         }
         let set = &v["typing"];
         self.keys.look(&names(), wide);
@@ -506,6 +509,19 @@ impl Live {
     /// once. `minutes`: 0 when they never dim.
     pub fn presence(&mut self, minutes: f64) -> f32 {
         let gone = minutes > 0.0 && sys::unused() as f64 >= minutes * 60.0 && !sys::full_screen();
+        if !gone {
+            self.sound = None;
+            return self.fade(false);
+        }
+        // a song or a film in a window plays on: only half a minute without any sound counts as nobody there
+        let (asked, heard) = self.sound.get_or_insert_with(|| (Instant::now(), Instant::now()));
+        if asked.elapsed().as_secs_f32() > 1.0 {
+            *asked = Instant::now();
+            if crate::music::playing() {
+                *heard = Instant::now();
+            }
+        }
+        let gone = heard.elapsed().as_secs() >= 30;
         self.fade(gone)
     }
 
@@ -558,7 +574,7 @@ pub fn blends(l: &PcLight, idle: &Value, keys: &[Option<String>], desk: Option<(
             typed(&how, &spots, &hits, 1.0, &mut px);
             px.iter().map(|c| format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect()
         }).collect();
-        let seen = real.iter().filter(|i| under.iter().step_by(5).any(|u| how.shows(u[**i]))).count();
+        let seen = real.iter().filter(|i| under.iter().step_by(5).any(|u| u.get(**i).is_some_and(|c| how.shows(*c)))).count();
         out.insert(way.into(), json!({"fps": FPS, "frames": frames, "shows": seen as f64 / real.len().max(1) as f64}));
     }
     Some(Value::Object(out))

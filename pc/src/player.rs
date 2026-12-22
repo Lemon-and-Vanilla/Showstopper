@@ -6,6 +6,7 @@ use crate::orgb::{Client, Device};
 use crate::store::Store;
 use serde_json::Value;
 use showstopper_engine::{fade_weight, render, render_looped, show_lights, Frame, Geometry, Music};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -405,7 +406,9 @@ impl App {
     /// `port`: OpenRGB's
     pub fn run(self: Arc<Self>, port: u16) {
         std::thread::spawn(move || loop {
-            if let Err(e) = self.drive(port) {
+            // a crash must not leave the lights dead until the next start; log.txt has it
+            let end = catch_unwind(AssertUnwindSafe(|| self.drive(port))).unwrap_or(Ok(()));
+            if let Err(e) = end {
                 let why = match e.kind() {
                     std::io::ErrorKind::InvalidData => format!("It gave an answer Showstopper can't use: {e}."),
                     _ => "It isn't running, or its server is off.".into(),
@@ -417,7 +420,7 @@ impl App {
             drop(st);
             // OpenRGB not up yet, or restarted: lights that don't need it carry on
             for _ in 0..90 {
-                self.tick();
+                let _ = catch_unwind(AssertUnwindSafe(|| self.tick()));
                 std::thread::sleep(Duration::from_millis(33));
             }
         });

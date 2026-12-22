@@ -97,8 +97,16 @@ impl Follow {
         let on = Arc::new(AtomicBool::new(true));
         let (p, o) = (picture.clone(), on.clone());
         std::thread::spawn(move || {
+            let mut failing = Instant::now();
             while o.load(Ordering::Relaxed) {
+                let begun = Instant::now();
                 if let Err(e) = capture(&p, &o) {
+                    if begun.elapsed() > Duration::from_secs(1) {
+                        failing = Instant::now(); // it worked until now
+                    }
+                    if failing.elapsed() > Duration::from_secs(4) {
+                        *lock(&p) = vec![[0; 3]; W * H]; // the screen is locked or away: dark, not its last picture
+                    }
                     crate::log::note("screen", &format!("It can't be read just now: {e}"));
                     std::thread::sleep(Duration::from_secs(1)); // screen locked, resolution changed...
                 }
