@@ -212,6 +212,7 @@ function renderShowSide() {
   sidePanel.querySelectorAll<HTMLElement>("[data-bars]").forEach(b => b.onclick = async () => {
     try {
       const r = await api("POST", `/api/shows/${sh.id}/bars`, { by: +(b.dataset.bars || 0) });
+      if (S.show !== sh) return;
       if (r.analysis) S.analysis = r.analysis;
       renderTimeline();
       renderSide();

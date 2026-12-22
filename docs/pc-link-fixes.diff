@@ -1,12 +1,9 @@
-diff -ru a/pc/src/house.rs b/pc/src/house.rs
 --- a/pc/src/house.rs
 +++ b/pc/src/house.rs
-@@ -43,10 +43,13 @@
- fn joined(base: &str, answer: &Value, gap: f64) -> Option<Play> {
+@@ -59,9 +59,12 @@
      let id = safe_id(&answer["show_id"])?;
      let show = get(base, &format!("/api/shows/{id}"))?;
--    let analysis = get(base, &format!("/api/shows/{id}/analysis"));
-+    let analysis = get(base, &format!("/api/pc/analysis/{id}")).or_else(|| get(base, &format!("/api/shows/{id}/analysis")));
+     let analysis = analysis_of(base, id);
 +    // a show can be limited to rooms: the same list of rooms as the server's App::rooms
 +    let rooms = get(base, "/api/devices")?["devices"].as_array()?.iter()
 +        .filter_map(|d| Some((d["id"].as_str()?.to_string(), json!(d["room"].as_str().filter(|r| !r.is_empty()).unwrap_or("Other"))))).collect();
@@ -17,7 +14,7 @@ diff -ru a/pc/src/house.rs b/pc/src/house.rs
      set_clock(&mut play, answer, gap);
      Some(play)
  }
-@@ -81,7 +84,10 @@
+@@ -108,7 +111,10 @@
          if server(&lock(&app.store)).as_deref() != Some(base) || light_ids(app) != ids {
              return Some(());
          }
@@ -29,7 +26,7 @@ diff -ru a/pc/src/house.rs b/pc/src/house.rs
          if answer["do"] == "play" {
              let which = (answer["show_id"].as_str().unwrap_or("").to_string(), answer["rev"].as_u64().unwrap_or(0));
              let mut st = lock(&app.state);
-@@ -91,7 +97,14 @@
+@@ -118,7 +124,14 @@
                      drop(st);
                      let play = joined(base, &answer, gap);
                      st = lock(&app.state);
@@ -44,16 +41,7 @@ diff -ru a/pc/src/house.rs b/pc/src/house.rs
                      shown = Some(which);
                  }
              }
-@@ -189,7 +202,7 @@
-     if !show.is_object() || !show["clips"].as_array().is_none_or(|c| c.iter().all(Value::is_object)) {
-         return None;
-     }
--    let analysis = get(base, &format!("/api/shows/{id}/analysis")).map(|a| a["analysis"].clone()).filter(Value::is_object);
-+    let analysis = get(base, &format!("/api/pc/analysis/{id}")).or_else(|| get(base, &format!("/api/shows/{id}/analysis"))).map(|a| a["analysis"].clone()).filter(Value::is_object);
-     let dir = lock(&app.store).dir.join("media");
-     if let Some(name) = show["audio"].as_str().and_then(|a| a.strip_prefix("/media/")).map(String::from) {
-         if name.contains("..") || !web::is_media(&name) || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
-@@ -355,7 +368,7 @@
+@@ -388,7 +401,7 @@
      fn server_times_become_show_positions() {
          let layout = json!({"fixtures": [{"id": "f", "deviceId": "pc-x", "count": 2, "points": [[0, 0], [1, 0]]}]});
          let show = json!({"id": "s", "duration": 100, "clips": [{"id": "c", "track": "all", "start": 0, "dur": 100, "effect": "solid"}]});
@@ -62,7 +50,6 @@ diff -ru a/pc/src/house.rs b/pc/src/house.rs
          let gap = 5000.0; // the server's clock is 5 s ahead of ours
          set_clock(&mut play, &json!({"start_ms": now_ms() + 5000 - 30_000, "loop": true, "part": null}), gap);
          assert!((play.from - 30.0).abs() < 0.1 && play.looping && play.part.is_none());
-diff -ru a/pc/src/player.rs b/pc/src/player.rs
 --- a/pc/src/player.rs
 +++ b/pc/src/player.rs
 @@ -28,8 +28,8 @@
@@ -108,7 +95,6 @@ diff -ru a/pc/src/player.rs b/pc/src/player.rs
      }
  
      #[test]
-diff -ru a/pc/src/web.rs b/pc/src/web.rs
 --- a/pc/src/web.rs
 +++ b/pc/src/web.rs
 @@ -184,7 +184,7 @@

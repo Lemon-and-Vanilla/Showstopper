@@ -363,20 +363,22 @@ function paintAt(ev: PointerEvent) {
   redraw();
 }
 
+let saving = false;
 async function save() {
   const d = draft;
-  if (!d) return;
+  if (!d || saving) return;      // (a double click would save a new scene twice)
   if (!d.ids.size) return toast("Paint something, or tick a light for this scene", true);
   const b = body(d);
   if (!b.name.trim()) { $<HTMLInputElement>("#sp-name").focus(); return toast("Give the scene a name", true); }
+  saving = true;
   try {
     const s = await api(d.id ? "PUT" : "POST", "/api/scenes" + (d.id ? "/" + d.id : ""), b);
     if (!s?.id) throw new Error("The scene was not saved. Try again.");
     full.set(s.id, s);
     setScenes([...scenes.filter(x => x.id !== s.id), s]);
     toast(`Saved "${s.name}"`);
-    await close();
-  } catch (e) { toast(e.message, true); }
+    if (draft === d) await close();      // (not one started since)
+  } catch (e) { toast(e.message, true); } finally { saving = false; }
 }
 
 function initPainter() {

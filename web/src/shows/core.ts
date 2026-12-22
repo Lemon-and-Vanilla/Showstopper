@@ -107,14 +107,14 @@ async function putShow(target: Show, force = false) {
 /** Saves the open show now (after any save already on its way). */
 export function saveNow(target: Show | null = S.show): Promise<void> {
   if (!target) return Promise.resolve();
-  S.saveDue = false;
+  if (target === S.show) S.saveDue = false;
   if (saving && savingTarget !== target) return saving.then(() => saveNow(target));     // (that same show, even if another has been opened since)   // another show's save is on its way: this show's edit waits for it, then goes
   if (saving) { saveAgain = true; return saving; }
   savingTarget = target;
   saveState("saving");
   saving = (async () => {
     try {
-      do { saveAgain = false; await putShow(target); } while (saveAgain && S.show === target);
+      do { saveAgain = false; await putShow(target); } while (saveAgain);     // (also once another show is open: that edit was made here)
       if (S.show === target) saveState("saved");
       failedBefore = false;
     } catch (e) {
@@ -125,7 +125,7 @@ export function saveNow(target: Show | null = S.show): Promise<void> {
           "OK: load that newer version. What you changed here since then is dropped.\n" +
           "Cancel: keep what is on this screen and save it over the newer version.")) await onConflict(target);
         else {
-          try { await putShow(target, true); if (S.show === target) saveState("saved"); }
+          try { do { saveAgain = false; await putShow(target, true); } while (saveAgain); if (S.show === target) saveState("saved"); }
           catch (e2) { toast("Could not save show: " + e2.message, true); }
         }
       } else {
@@ -136,7 +136,7 @@ export function saveNow(target: Show | null = S.show): Promise<void> {
           S.saveDue = true;
           clearTimeout(S.saveTimer);
           if (retry) S.saveTimer = setTimeout(saveNow, 5000);
-        }
+        } else if (retry) setTimeout(() => saveNow(target), 5000);
         if (!failedBefore || !retry) toast("Could not save show: " + e.message + (retry ? " (trying again)" : ""), true);
         failedBefore = true;
       }
@@ -146,8 +146,16 @@ export function saveNow(target: Show | null = S.show): Promise<void> {
 }
 let failedBefore = false;   // the last save failed too: retries don't repeat the message
 export const unsavedFailure = () => !!S.show && S.saveDue && failedBefore;
-// closing or reloading the page while the show couldn't be saved: the browser asks first
-window.addEventListener("beforeunload", e => { if (unsavedFailure()) e.preventDefault(); });
+// closing or reloading the page with an edit not saved yet: it is sent, and the browser asks first
+window.addEventListener("beforeunload", e => { if (S.saveDue) saveNow(); if (saving) e.preventDefault(); });
+// (a phone or iPad closes pages without that event: saved as soon as the page is put away)
+document.addEventListener("visibilitychange", () => { if (document.hidden && S.saveDue) { clearTimeout(S.saveTimer); saveNow(); } });
+/** After the server changed this show itself: its new revision. If it was also saved somewhere else since it was opened
+    here, this page keeps its old one, so its next save is refused and you are asked, instead of silently replacing the
+    other's edits. */
+export function takeRev(show: Show, saved: { rev?: number }) {
+  if (saved.rev === (show.rev ?? 0) + 1) show.rev = saved.rev;
+}
 export function scheduleSave() {
   clearTimeout(S.saveTimer);
   if (!S.show) return;

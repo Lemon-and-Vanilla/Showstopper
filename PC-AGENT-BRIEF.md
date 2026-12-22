@@ -44,10 +44,11 @@ kept, the sidebar link goes to `/setup`, and the monitor strip is the PC's (the 
 
 ## Do next: what a test of the link found (2026-12-22)
 
-Your branch (0266145) was run against a test server with simulated lights and a pretend OpenRGB. **The link works:** a
+Your branch (as it was at 0266145) was run against a test server with simulated lights and a pretend OpenRGB. **The link works:** a
 house show with the PC set plays in time and in the right colors, survives restarts of either side, and never
-drifted in 4 minutes. These need fixing, worst first. `docs/pc-link-fixes.diff` has a tried fix for those marked *(diff)*;
-your own unit tests weren't run with it, so treat it as a suggestion.
+drifted in 4 minutes. These need fixing, worst first. `docs/pc-link-fixes.diff` has a fix for those marked *(diff)*,
+made to fit your latest commit (335ffa0: `git apply docs/pc-link-fixes.diff`). Your 13 unit tests outside the Windows-only
+files pass with it on Linux; it wasn't built on Windows. Item 3 you have already done.
 
 1. **A color packet can reach the mouse, which saves every color.** OpenRGB addresses a device by its number in the list.
    When the list shifts during a show, the mouse can take the motherboard's old number (`orgb.rs` `paint`, `player.rs`
@@ -58,8 +59,7 @@ your own unit tests weren't run with it, so treat it as a suggestion.
    - Until that's settled, treat it as the most important item. Not known: how often the real list shifts.
 2. **A show limited to rooms plays wrong or not at all.** `player.rs` passes `None` for the rooms. Build light id → room
    from `GET /api/devices` (empty becomes "Other") and hand it to `show_lights`. *(diff)*
-3. **Music effects are wrong.** `house.rs` still reads `/api/shows/{id}/analysis`, without the loudness. `music_pulse` is
-   off on nearly every bulb. Use `/api/pc/analysis/{id}`, falling back to the old one, and copy shows again. *(diff)*
+3. ~~Music effects without the loudness~~: done in be80460. Copy shows again that were copied before it.
 4. **One failed request as a show starts leaves the PC out for 25 s.** When `joined()` fails, don't keep the answer as
    `state`: wait a second and ask again. *(diff)*
 5. **One dropped connection drops the show for 3 s.** On a failed `next`, say hello again at once and let the show run
@@ -71,13 +71,14 @@ New on the server, and worth using:
 - `GET /api/pc/show/{id}` gives the show as it's playing, unsaved edits and "Test this light" included. Without it
   those play wrong or not at all on the PC. Fetch again when `show_id`, `rev` **or `edits`** changes.
 - A light in `fixtures` that isn't right no longer refuses the hello: it's named in `skipped`.
+- The shared screens now keep two devices from replacing each other's house: `GET /api/layout` has a `rev`, and its `PUT`
+  sends it back as `base` (409 with `"conflict": true` if the house moved on). Your server works without it; add it if the
+  PC's own layout will be edited from more than one screen. The PC's lights joining counts as a change.
 
 And from before:
-- **Merge `main` into your branch**, then send `fixtures` in every hello. On a fresh install your layout is empty until
-  the first `GET /api/layout`: place the lights (`web::place_new`) before the first hello.
+- **Merge `main` into your branch.** You may send `handles` in `fixtures` too: the house keeps them.
 - Your House / Gaming switch does the job of the sidebar link, so there's **no need to send `"pc": true`**. (An earlier
   version of this brief asked for it.)
-- For songs added on the PC, use `showstopper_engine::analysis`. It needs ffmpeg: ask the owner before installing it.
 
 Not covered by the test: real OpenRGB, Windows itself, the monitor strip, screen and sound capture, and the PC
 sleeping during a show.

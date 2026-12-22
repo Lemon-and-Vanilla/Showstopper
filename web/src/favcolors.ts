@@ -24,11 +24,15 @@ function load() {
   return loading;
 }
 
-async function save(next: FavColor[]) {
+/** `change` is made to the list as the server has it now: another device may have changed it since this page asked. */
+async function save(change: (list: FavColor[]) => FavColor[]) {
   const before = favs;
-  favs = next;   // shown straight away; put back if the server says no
+  favs = change(favs);   // shown straight away; put back if the server says no
   redraw();
   try {
+    const now = await fetch("/api/colors");
+    if (!now.ok) throw new Error(String(now.status));
+    const next = change((await now.json()).colors || []);
     const res = await fetch("/api/colors", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ colors: next }) });
     if (!res.ok) throw new Error(String(res.status));
     favs = (await res.json()).colors || next;
@@ -82,10 +86,13 @@ export function favRow(el: HTMLElement, onPick: (hex: string) => void, current: 
     const to = (ev.target as HTMLElement).closest<HTMLElement>("[data-fav]")?.dataset.fav;
     if (from < 0 || to == null || +to === from) { from = -1; return; }
     ev.preventDefault();
-    const next = [...favs], [moved] = next.splice(from, 1);
-    next.splice(+to, 0, moved);
+    const moved = favs[from], onto = favs[+to].hex, after = +to > from ? 1 : 0;
     from = -1;
-    save(next);
+    save(list => {
+      const next = list.filter(x => x.hex !== moved.hex), at = next.findIndex(x => x.hex === onto);
+      next.splice(at < 0 ? next.length : at + after, 0, list.find(x => x.hex === moved.hex) ?? moved);
+      return next;
+    });
   };
   el.ondragend = () => { from = -1; };
   rows.add({ el, draw });
@@ -146,10 +153,10 @@ function openAdd(anchor: HTMLElement, hex: string) {
     const at = favs.findIndex(x => x.hex === f.hex);
     if (at >= 0) {   // already there: just give it the new name
       toast(`That color is already in your colors${f.name !== f.hex ? `; renamed it ${f.name}` : ""}`);
-      if (f.name !== f.hex) save(favs.map((x, i) => i === at ? { ...x, name: f.name } : x));
+      if (f.name !== f.hex) save(list => list.map(x => x.hex === f.hex ? { ...x, name: f.name } : x));
       return;
     }
-    save([...favs, f]);
+    save(list => [...list.filter(x => x.hex !== f.hex), f]);
   });
 }
 
@@ -159,10 +166,9 @@ function openEdit(anchor: HTMLElement, i: number) {
   const p = openPop(anchor, form("Your color", f.hex, f.name, true));
   wire(p, g => {
     if (favs.some((x, j) => j !== i && x.hex === g.hex)) { toast("Another of your colors is exactly that color", true); return; }
-    save(favs.map((x, j) => j === i ? g : x));
+    save(list => list.map(x => x.hex === f.hex ? g : x));
   }, () => {
-    const next = favs.filter((_, j) => j !== i);
-    save(next);
+    save(list => list.filter(x => x.hex !== f.hex));
     toast(`Removed ${f.name}`);
   });
 }

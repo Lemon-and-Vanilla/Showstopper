@@ -135,6 +135,7 @@ export async function seek(t: number, fromRepeat = false) {
 export async function play() {
   if (!S.show) return toast("Make a show first: press New show", true);
   if (S.playing) return;
+  const show = S.show, session = laneNow();
   gen++;
   if (S.playhead >= duration() - 0.05) S.playhead = 0;
   try {
@@ -145,8 +146,10 @@ export async function play() {
       await S.audio.play();
     }
     await stopping?.catch(() => {});
+    if (S.show !== show) return;       // (another show was opened meanwhile)
     const st = await api("POST", "/api/player/play",
-      { show: S.show, t: lightsTime(S.playhead), output: $<HTMLInputElement>("#sh-output").checked, loop: loopOn(), session: laneNow(), part: partForLights() });
+      { show, t: lightsTime(S.playhead), output: $<HTMLInputElement>("#sh-output").checked, loop: loopOn(), session, part: partForLights() });
+    if (S.show !== show) { await api("POST", "/api/player/stop", { keep: true, show_id: show.id, session }); return; }
     if (st.warnings?.length) toast(st.warnings.join(" · "), true);
     S.playing = true;
     setPlayButton(true);
