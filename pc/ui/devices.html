@@ -291,10 +291,11 @@ function fillPanel() {
   const to = (m) => api("pc/settings", { mode: m }).then(load, fail);
   parts.push(html("p", {}, button("music", mode === "music" ? "Turn music lights off" : "Turn music lights on", () => to(mode === "music" ? "off" : "music"))));
 
-  if (l.shape === "ring" || l.shape === "loop") {
+  const round = l.shape === "ring" || l.shape === "loop";
+  if (round || l.header) {
     const n = l.px.length, turn = (by) => keep({ turn: (l.turn + by + n) % n });
-    parts.push(html("h2", { textContent: "Match the real one" }),
-      html("p", { className: "note", textContent: "Paint one light. If a different one lights up, turn the picture until they match." }),
+    parts.push(html("h2", { textContent: "Match the real one" }));
+    if (round) parts.push(html("p", { className: "note", textContent: "Paint one light. If a different one lights up, turn the picture until they match." }),
       html("div", { className: "row" }, button("less", "Turn ↺", () => turn(1)), button("more", "Turn ↻", () => turn(-1)), button("flip", "Other way round", () => keep({ flip: !l.flip }), { "aria-pressed": l.flip })));
     if (l.header) {
       const count = html("input", { type: "number", id: "leds", min: 1, max: 120, value: l.leds });
@@ -303,8 +304,8 @@ function fillPanel() {
       parts.push(html("label", { htmlFor: "leds", textContent: "Number of lights on it" }), count);
     }
     if (l.zones) parts.push(html("label", { textContent: "Number of lights" }), html("div", { className: "row" }, ...l.zones.map((z) => button("zones " + z, z, () => api("pc/settings", { light: l.id, leds: z }).then(load, fail), { "aria-pressed": z === l.leds }))));
-    const round = test?.id === l.id && test.how === "round";
-    parts.push(html("p", {}, button("test", round ? "Stop the test" : "Run a light around it", () => keep({ test: round ? false : "round" }), { "aria-pressed": round })));
+    const going = test?.id === l.id && test.how === "round";
+    parts.push(html("p", {}, button("test", going ? "Stop the test" : "Run a light around it", () => keep({ test: going ? false : "round" }), { "aria-pressed": going })));
     if (l.fps) parts.push(...slider("fps", (v) => `Speed: ${v} updates a second`, 10, 30, l.fps, (v) => keep({ fps: v })),
       html("p", { className: "note", textContent: "Run the light around and find the speed that looks smoothest. If it skips or falls behind, go lower." }));
   }
