@@ -186,9 +186,6 @@ fn play(app: &App, body: &Value) -> Reply {
         return fail(400, "No show to play.");
     }
     let output = body["output"] == true;
-    if output && lock(&app.state).live_source.is_some() {
-        set_mode(app, "off");
-    }
     let (layout, groups, analysis) = {
         let store = lock(&app.store);
         let (l, g) = layout_of(&store);
@@ -200,6 +197,9 @@ fn play(app: &App, body: &Value) -> Reply {
             p.looping = body["loop"] == true;
             p.part = part_of(&body["part"]);
             p.output = output;
+            if output && lock(&app.state).live_source.is_some() {
+                set_mode(app, "off");
+            }
             lock(&app.state).local = Some(p);
             ok(player_status(app))
         }
@@ -642,6 +642,31 @@ mod tests {
         call(&app, "POST", "/api/control", json!({"ids": ["pc-jrainbow1"], "color": [255, 0, 0], "brightness": 100}));
         app.tick();
         assert_eq!(call(&app, "GET", "/api/live", Value::Null).1["frame"]["pc-jrainbow1"], "ff0000".repeat(8));
+    }
+
+    /// A screen or a song that is all red
+    struct Red;
+    impl crate::player::Source for Red {
+        fn colors(&mut self, lights: &[PcLight], _: &Value) -> crate::player::Colors {
+            lights.iter().map(|l| (l.id.clone(), vec![[255, 0, 0]; l.leds])).collect()
+        }
+    }
+
+    #[test]
+    fn a_show_that_cannot_play_changes_nothing_and_a_house_show_wins_over_music() {
+        let app = app();
+        call(&app, "GET", "/api/layout", Value::Null);
+        lock(&app.store).data["settings"]["mode"] = json!("music");
+        lock(&app.state).live_source = Some(Box::new(Red));
+        assert_eq!(call(&app, "POST", "/api/player/play", json!({"show": {"id": "x", "duration": 5, "clips": "none"}, "output": true})).0, 400);
+        assert_eq!(lock(&app.store).data["settings"]["mode"], "music");
+        assert_eq!(app.tick()["pc-jrainbow1"], [[255, 0, 0]; 8]);
+        let (layout, groups) = layout_of(&lock(&app.store));
+        let show = json!({"id": "h", "duration": 60, "clips": [{"id": "c", "track": "all", "start": 0, "dur": 60, "effect": "solid", "params": {"color": "#00ff00"}}]});
+        let mut house = Play::new(show, &layout, &groups, None, None).unwrap();
+        house.output = true;
+        lock(&app.state).house = Some(house);
+        assert_eq!(app.tick()["pc-jrainbow1"], [[0, 255, 0]; 8]);
     }
 
     #[test]

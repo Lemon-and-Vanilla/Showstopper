@@ -72,13 +72,13 @@ fn look(store: &Store, name: String) -> Value {
     json!({"id": new_id(), "name": name, "idle": idle, "desk_fx": store.data["desk_fx"], "mode": store.data["settings"]["mode"].as_str().unwrap_or("off")})
 }
 
-/// Designs that a look would replace and that are saved nowhere go on the shelf first
+/// Designs that a look would replace and that are saved nowhere go on the shelf first, a full one too
 fn keep_designs(store: &mut Store, look: &Value) {
     let (idle, looks) = (store.data["idle"].clone(), store.data["looks"].clone());
     for (light, v) in idle.as_object().into_iter().flatten().filter(|(light, v)| v["px"].is_array() && look["idle"][*light]["px"].is_array()) {
         let known = looks.as_array().into_iter().flatten().any(|l| l["idle"][light]["px"] == v["px"]);
         let all = list(store, "designs");
-        if known || all.len() >= MOST || all.iter().any(|d| d["px"] == v["px"]) {
+        if known || all.iter().any(|d| d["px"] == v["px"]) {
             continue;
         }
         let name: String = format!("Before {}", look["name"].as_str().unwrap_or("a look")).chars().take(60).collect();

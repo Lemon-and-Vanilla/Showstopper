@@ -128,15 +128,30 @@ impl Drop for Follow {
 }
 
 impl Source for Follow {
-    fn colors(&mut self, lights: &[PcLight], _idle: &Value) -> Colors {
+    fn colors(&mut self, lights: &[PcLight], idle: &Value) -> Colors {
         let pic = self.picture();
-        lights.iter().map(|l| (l.id.clone(), sample(&pic, l))).collect()
+        lights.iter().map(|l| {
+            let v = &idle[&l.id];
+            // as bright as the light is set; the screen's own brightness while nothing is
+            let power = if v["on"] != false && v["brightness"].is_null() { 1.0 } else { crate::effects::power(v) };
+            (l.id.clone(), sample(&pic, l).into_iter().map(|c| c.map(|x| (f32::from(x) * power) as u8)).collect())
+        }).collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_light_that_is_off_stays_off_and_a_dimmed_one_dimmed() {
+        let mut f = Follow { picture: Arc::new(Mutex::new(vec![[200; 3]; W * H])), on: Arc::new(AtomicBool::new(true)) };
+        let l = PcLight { id: "k".into(), name: "k".into(), device: 0, zone: 0, grid: None, leds: 1, header: false };
+        let mut lit = |v: Value| f.colors(&[l.clone()], &serde_json::json!({"k": v}))["k"][0][0];
+        assert_eq!(lit(serde_json::json!({"on": false})), 0);
+        assert_eq!(lit(serde_json::json!({"brightness": 50})), 100);
+        assert_eq!(lit(serde_json::json!({})), 200);
+    }
 
     #[test]
     fn left_of_the_screen_lands_on_the_left_of_the_keyboard() {
