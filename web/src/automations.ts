@@ -582,7 +582,7 @@ form.addEventListener("submit", async (e: SubmitEvent) => {
   e.preventDefault();      // keep the dialog open until the server accepts it
   const body = {
     name: form.name.value.trim(),
-    enabled: editing ? (autos.find(a => a.id === editing!.id) ?? editing).enabled : true,    // (switched elsewhere meanwhile: as it is now)
+    enabled: editing ? undefined : true,      // (left out: it may have been switched on another device while this was open)
     trigger: {
       type: form.ttype.value, time: form.time.value, offset: (+form.offset.value || 0) < 0 ? +form.offset.value : (+form.offset.value || 0) * +form.offsetdir.value,   // (a typed -15 means before too)
       days: [...$("#au-days").querySelectorAll<HTMLInputElement>("input:checked")].map(i => +i.value),

@@ -5,7 +5,7 @@ import { initTopbar, renderTop } from "./topbar";
 import { S } from "./state";
 import { clockNow, loopOn, pause, pickRepeatPart, pollLoop, savedRepeat, setPlayButton } from "./playback";
 import { isAuto, migrateAutomation } from "./lanes";
-import type { Show } from "../types";
+import type { Group, Show } from "../types";
 import type { Playlist } from "../sched";
 import { loadAudio } from "./music";
 import { loadAnalysis } from "./toolbar";
@@ -15,7 +15,9 @@ import { renderFrame, showGlowButton } from "./preview";
 import { saveNow, saveState, scheduleSave, setConflictHandler, unsavedFailure } from "./core";
 
 // a save was refused because the show changed elsewhere, and the newer version was chosen: load it
-setConflictHandler(async sh => { await openShow(sh.id); toast("Loaded the newer version of this show"); });
+setConflictHandler(async sh => {
+  if (leaving) return;           // (another show is being opened, or this one is loaded again anyway)
+  await openShow(sh.id); toast("Loaded the newer version of this show"); });
 // ------------------------------------------------------------ show management
 
 /** Where the show open in a set is remembered (the front keeps the old key: Home reads it). */
@@ -24,7 +26,7 @@ export const showKey = (session: string) => session === "front" ? "lc-show" : `l
 /** The set being looked at changed: the editor turns to that set's own show, and follows it if its player is
  *  playing it. The show playing in the set left keeps playing there. */
 const headOf: Record<string, { show: string; t: number }> = {};   // where each set's playhead was left (this page's visit)
-let switching = 0, opening = 0;
+let switching = 0, opening = 0, leaving = 0;
 export async function switchSession(session: string) {
   if (session === S.session) return;
   const mine = ++switching, was = S.session;     // (a quicker second switch makes this one's later steps stale)
@@ -82,7 +84,8 @@ export async function openShow(id: string | undefined, saveFirst = false): Promi
   clearTimeout(S.saveTimer);
   // an edit made just before switching to another show is saved first (not when reloading this one after a conflict)
   if (S.saveDue && S.show && (S.show.id !== id || saveFirst)) {
-    await saveNow();
+    leaving++;
+    try { await saveNow(); } finally { leaving--; }
     if (unsavedFailure() && !confirm(`The last changes to “${S.show.name}” couldn't be saved (the app may be restarting).\n\n` +
       "OK: open the other show anyway (those changes are lost).\nCancel: stay on this show.")) return false;
   }
@@ -92,8 +95,10 @@ export async function openShow(id: string | undefined, saveFirst = false): Promi
   if (mine !== opening) return true;
   S.saveDue = false;
   if (!id) { S.show = null; renderAll(); return true; }
-  const got: Show = await api("GET", `/api/shows/${id}`);
+  // (the groups too: undo drops effects on a group it doesn't know, and one may have been added on another device)
+  const [got, groups]: [Show, Group[]] = await Promise.all([api("GET", `/api/shows/${id}`), api("GET", "/api/groups").catch(() => S.groups)]);
   if (mine !== opening) return true;      // another show was picked meanwhile: that one is the one to open
+  S.groups = groups;
   const sh: Show = S.show = got;
   sh.clips ||= []; sh.markers ||= [];
   migrateAutomation(sh);

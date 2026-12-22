@@ -242,6 +242,7 @@ export function autoPanel() {
       try {
         await pause();
         await flushSave(true);
+        if (S.show !== sh) return d.close();      // (the newer version was loaded instead: this was asked for the older one)
         const res = await api("POST", `/api/shows/${sh.id}/autoshow`, { style: $<HTMLInputElement>("#a-style", d).value,
           track: $<HTMLInputElement>("#a-track", d).value, replace: $<HTMLInputElement>("#a-replace", d).checked, markers: $<HTMLInputElement>("#a-markers", d).checked });
         if (S.show !== sh) return;

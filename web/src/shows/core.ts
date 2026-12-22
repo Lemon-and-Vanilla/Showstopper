@@ -1,7 +1,7 @@
 /* Shared constants and helpers: track sizes, the House lights folder, saving and undo. */
 import { LayoutPreview } from "../layout";
 import { ShowsUI } from "../showsui";
-import { $, api, toast } from "../app";
+import { $, api, askNewer, toast } from "../app";
 import { S } from "./state";
 import type { Show, Clip } from "../types";
 import { tracks } from "./lanes";
@@ -100,34 +100,33 @@ let saving: Promise<void> | null = null, saveAgain = false, savingTarget: Show |
 let onConflict: (show: Show) => Promise<void> = async () => {};
 export function setConflictHandler(fn: (show: Show) => Promise<void>) { onConflict = fn; }
 
-async function putShow(target: Show, force = false) {
-  const saved = await api("PUT", `/api/shows/${target.id}`, { ...target, base: target.rev ?? 0, ...(force ? { force: true } : {}) });
+let mine: Show | null = null;      // "Keep mine" was chosen for this show, and stays chosen until that save has worked
+async function putShow(target: Show) {
+  const saved = await api("PUT", `/api/shows/${target.id}`, { ...target, base: target.rev ?? 0, ...(mine === target ? { force: true } : {}) });
   target.rev = saved.rev;
+  if (mine === target) mine = null;
 }
 /** Saves the open show now (after any save already on its way). */
 export function saveNow(target: Show | null = S.show): Promise<void> {
   if (!target) return Promise.resolve();
+  if (target === S.show && !S.saveDue && !saving) return Promise.resolve();     // (nothing to save: this copy may be an older one)
+  // another show's save is on its way: this show's edit waits for it, still marked unsaved, then goes (that same show,
+  // even if another has been opened since)
+  if (saving && savingTarget !== target) return saving.then(() => saveNow(target));
   if (target === S.show) S.saveDue = false;
-  if (saving && savingTarget !== target) return saving.then(() => saveNow(target));     // (that same show, even if another has been opened since)   // another show's save is on its way: this show's edit waits for it, then goes
   if (saving) { saveAgain = true; return saving; }
   savingTarget = target;
   saveState("saving");
-  saving = (async () => {
+  const send = async (): Promise<void> => {
     try {
       do { saveAgain = false; await putShow(target); } while (saveAgain);     // (also once another show is open: that edit was made here)
       if (S.show === target) saveState("saved");
       failedBefore = false;
     } catch (e) {
       saveState("failed");
-      if (e.status === 409 && S.show === target) {
-        if (confirm(
-          "This show was changed somewhere else after you opened it here (another window or device, or a tool).\n\n" +
-          "OK: load that newer version. What you changed here since then is dropped.\n" +
-          "Cancel: keep what is on this screen and save it over the newer version.")) await onConflict(target);
-        else {
-          try { do { saveAgain = false; await putShow(target, true); } while (saveAgain); if (S.show === target) saveState("saved"); }
-          catch (e2) { toast("Could not save show: " + e2.message, true); }
-        }
+      if (e.status === 409) {
+        if (await askNewer(`“${target.name}”`)) { if (S.show === target) await onConflict(target); }
+        else { mine = target; return send(); }
       } else {
         // unreachable or a server error (e.g. the app was restarting): try again shortly. Refused (400: something in
         // the show it won't take): the same save would be refused again, so the next change tries instead.
@@ -140,9 +139,9 @@ export function saveNow(target: Show | null = S.show): Promise<void> {
         if (!failedBefore || !retry) toast("Could not save show: " + e.message + (retry ? " (trying again)" : ""), true);
         failedBefore = true;
       }
-    } finally { saving = null; }
-  })();
-  return saving;
+    }
+  };
+  return saving = send().finally(() => { saving = null; });
 }
 let failedBefore = false;   // the last save failed too: retries don't repeat the message
 export const unsavedFailure = () => !!S.show && S.saveDue && failedBefore;

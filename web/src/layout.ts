@@ -6,7 +6,7 @@
 import { currentView, FRONT, inView, pickView, viewsOf, viewThumbs } from "./views";
 import type { ViewDef } from "./views";
 import { View3D } from "./view3d";
-import { $, api, cards, devices, esc, kelvinToRgb, kindName, rgbCss, toast } from "./app";
+import { $, api, askNewer, cards, devices, esc, kelvinToRgb, kindName, rgbCss, toast } from "./app";
 import type { Device } from "./app";
 import { showView, viewFromHash } from "./shell";
 import { addCommands } from "./commands";
@@ -439,6 +439,7 @@ export let LayoutPreview: {
     if (!name) return;
     const id = "v" + uid().replace(/\W/g, "").slice(0, 8);
     (layout.views ||= []).push({ id, name: [...name].slice(0, 30).join(""), background: null });
+    dirty = true;
     await save();               // (the server takes a photo only for a view it knows)
     pickView(id);
   }
@@ -761,7 +762,8 @@ export let LayoutPreview: {
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let loaded = false;   // the saved house arrived: until then a save would write an empty house over it
   // Saves, and the photo's own requests, go one at a time, so each knows the revision the one before produced.
-  let dirty = false, busy = 0, failedBefore = false, sending: Promise<void> = Promise.resolve();
+  // mine: "Keep mine" was chosen, and stays chosen until that save has worked.
+  let dirty = false, mine = false, busy = 0, failedBefore = false, sending: Promise<void> = Promise.resolve();
   function queue<T>(job: () => Promise<T>): Promise<T> {
     busy++;
     const p = sending.then(job).finally(() => { busy--; });
@@ -777,9 +779,9 @@ export let LayoutPreview: {
   /** Saves the house now, if anything changed (a page only looking must not put its older copy back). */
   function save(): Promise<void> {
     clearTimeout(saveTimer);
-    return queue(() => put());
+    return queue(put);
   }
-  async function put(mine = false): Promise<void> {
+  async function put(): Promise<void> {
     if (!loaded) {
       $("#lt-saved").textContent = "Not saved";
       return toast("Your house didn't load, so nothing is saved (that would replace it). Reload the page.", true);
@@ -789,15 +791,13 @@ export let LayoutPreview: {
     try {
       const r = await api("PUT", "/api/layout", { ...layout, base: mine ? undefined : layout.rev });
       if (r.rev != null) layout.rev = r.rev;
-      failedBefore = false;
+      failedBefore = mine = false;
       if (!dirty) $("#lt-saved").textContent = "All changes saved";
     } catch (e) {
       dirty = true;
       $("#lt-saved").textContent = "Not saved";
       if (e.status === 409) {
-        if (!confirm("The house was changed somewhere else after you opened it here (another window or device).\n\n" +
-          "OK: load that newer version. What you changed here since then is dropped.\n" +
-          "Cancel: keep what is on this screen and save it over the newer version.")) return put(true);
+        if (!await askNewer("The house")) { mine = true; return put(); }
         try { use(await api("GET", "/api/layout")); dirty = false; $("#lt-saved").textContent = "All changes saved"; toast("Loaded the newer version of the house"); }
         catch (e2) { toast("Could not load the newer version: " + e2.message, true); }
         return;
@@ -1266,6 +1266,14 @@ export let LayoutPreview: {
       return;
     }
     if (draft) { draft.cursor = svgPoint(ev); render(); }
+  });
+
+  // the system took the finger over (a swipe between apps, a second hand): what was moved so far counts
+  svg.addEventListener("pointercancel", () => {
+    if (draft?.start) draft = null; else if (!drag) return;
+    const edited = drag?.moved && !["bgpan", "marquee", "marqueeRuns"].includes(drag.mode);
+    drag = null; marquee = null;
+    if (edited) commit(); else render();
   });
 
   svg.addEventListener("pointerup", () => {

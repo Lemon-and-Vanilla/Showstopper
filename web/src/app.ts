@@ -70,6 +70,26 @@ export async function api(method: string, path: string, body?: unknown): Promise
   return data;
 }
 
+/** Something was saved from another device since it was opened here: which one to keep? true = the newer one.
+    Asked in the page, and it waits: a browser answers confirm() by itself ("Cancel") on a page that isn't in front. */
+export function askNewer(what: string): Promise<boolean> {
+  const d = document.createElement("dialog");
+  d.className = "dlg-newer";
+  d.innerHTML = `<h3 tabindex="-1" autofocus>${esc(what)} was changed somewhere else</h3>
+    <p class="sub">Another window or device saved it after you opened it here. Keeping yours replaces theirs.
+      Loading the newer one drops your last changes here.</p>
+    <div class="dlg-actions"><button class="btn" data-keep="mine">Keep mine</button>
+      <button class="btn primary" data-keep="newer">Load the newer one</button></div>`;
+  document.body.append(d);
+  d.oncancel = e => e.preventDefault();
+  return new Promise(res => {
+    let newer: boolean | null = null;
+    d.querySelectorAll<HTMLElement>("[data-keep]").forEach(b => b.onclick = () => { newer = b.dataset.keep === "newer"; d.close(); });
+    d.onclose = () => { if (newer === null) return d.showModal(); document.body.append($("#toast")); d.remove(); res(newer); };     // (a second Esc closes it anyway)
+    d.showModal();
+  });
+}
+
 export let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export function toast(msg: string, isError = false): void {
   const t = $("#toast");
