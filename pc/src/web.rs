@@ -8,6 +8,7 @@ use base64::Engine;
 use include_dir::{include_dir, Dir};
 use serde_json::{json, Map, Value};
 use showstopper_engine::{effect_previews, effects_json, frame_hex};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::io::{Cursor, Read};
 use std::sync::Arc;
 use std::time::Instant;
@@ -587,11 +588,13 @@ pub fn serve(app: Arc<App>, port: u16) -> Result<(), String> {
                 } else {
                     let mut body = vec![];
                     match req.as_reader().take(90 << 20).read_to_end(&mut body) {
-                        Ok(_) => handle(&app, req.method().as_str(), req.url(), &body),
+                        // a crash answers this one request with an error, and the next ones still get theirs
+                        Ok(_) => catch_unwind(AssertUnwindSafe(|| handle(&app, req.method().as_str(), req.url(), &body))).unwrap_or_else(|_| fail(500, "Something went wrong. It's written in log.txt.")),
                         Err(_) => fail(400, "The request didn't arrive."),
                     }
                 };
-                let headers = vec![tiny_http::Header::from_bytes("Content-Type", reply.kind).unwrap(), tiny_http::Header::from_bytes("Cache-Control", "no-store").unwrap()];
+                // no other site may show these pages inside its own, where a click could be steered
+                let headers = vec![tiny_http::Header::from_bytes("X-Frame-Options", "DENY").unwrap(), tiny_http::Header::from_bytes("Content-Type", reply.kind).unwrap(), tiny_http::Header::from_bytes("Cache-Control", "no-store").unwrap()];
                 let len = reply.body.len();
                 let _ = req.respond(tiny_http::Response::new(reply.status.into(), headers, Cursor::new(reply.body), Some(len), None));
             }

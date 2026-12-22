@@ -39,6 +39,21 @@ fn menu(h: &AppHandle, app: &App) -> tauri::Result<Menu<tauri::Wry>> {
     Ok(menu)
 }
 
+/// Say it on the screen: there is no window yet to say it in
+fn cant_start(why: &str) {
+    let text = format!("Showstopper can't start: {why}");
+    log::note("start", &text);
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn MessageBoxW(window: isize, text: *const u16, title: *const u16, kind: u32) -> i32;
+        }
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        unsafe { MessageBoxW(0, wide(&text).as_ptr(), wide("Showstopper").as_ptr(), 0x30) };
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let Some(appdata) = std::env::var_os("APPDATA") else { return };
@@ -47,13 +62,13 @@ fn main() {
     log::begin(&dir);
     let store = match Store::open(dir) {
         Ok(s) => s,
-        Err(e) => return log::note("settings", &format!("Showstopper can't start: its settings can't be opened: {e}")),
+        Err(e) => return cant_start(&format!("its settings can't be opened: {e}")),
     };
     let app = Arc::new(App { store: Mutex::new(store), state: Default::default(), show_window: Default::default(), menu: Default::default() });
     if let Err(e) = web::serve(app.clone(), web::PORT) {
         // already running: have that one show its window
-        if ureq::post(&format!("http://127.0.0.1:{}/api/pc/show", web::PORT)).call().is_err() {
-            log::note("start", &format!("Showstopper can't start: another program uses its place (port {}): {e}", web::PORT));
+        if ureq::post(&format!("http://127.0.0.1:{}/api/pc/show", web::PORT)).timeout(std::time::Duration::from_secs(5)).call().is_err() {
+            cant_start(&format!("another program uses its place (port {}): {e}", web::PORT));
         }
         return;
     }
