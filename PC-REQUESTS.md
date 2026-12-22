@@ -113,3 +113,10 @@ My commits use the same neutral author as the rest of the repo.
   from a hello; today it keeps the first ones.
 - `PC-AGENT-BRIEF.md` ("Do next") and `docs/PLAN.md` (stage 8 in the status table) still list the link's bugs as open.
   Please mark them done: `pc/tests/house_link.rs` now checks them against a stand-in server.
+
+## 2026-12-22: right-click menus on the house screens
+
+- The PC's window now has its own right-click menu (`pc/ui/hook.js`). A page's own `contextmenu` handler that calls
+  `preventDefault` comes first; anywhere else on the house screens it only offers Back, Refresh and Go to Gaming.
+- The owner asked for right-click in the desktop version. On the house's Lights and Shows screens the lights and show blocks
+  are yours: could a right-click on a light there offer on/off, color and brightness, and on a block copy, split and delete?
