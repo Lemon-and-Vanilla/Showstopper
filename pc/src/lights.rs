@@ -1,6 +1,6 @@
 //! Which of OpenRGB's devices are PC lights, how each is drawn in the layout, and how a drawn light's bulbs land on
 //! the device's LEDs. Every device is one light with its bulbs placed somewhere (docs/PLAN.md section 3).
-use crate::orgb::{Device, Zone, TYPE_GPU};
+use crate::orgb::{Device, Zone, TYPE_BOARD, TYPE_GPU};
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
 
@@ -101,10 +101,10 @@ pub fn lights(devices: &[Device], counts: &Map<String, Value>) -> Vec<PcLight> {
             let leds = if header {
                 let chosen = counts.get(&id).and_then(Value::as_u64).map(|n| n as usize);
                 chosen.unwrap_or_else(|| default_header_leds(&z.name)).min(z.max)
-            } else if z.count > 1 {
-                z.count
+            } else if z.count == 1 && d.kind == TYPE_BOARD {
+                0 // the board's 12 V header has nothing on it here
             } else {
-                0 // single-LED zones (the board's 12 V header) have nothing on them here
+                z.count
             };
             if leds == 0 {
                 continue;
@@ -318,6 +318,15 @@ mod tests {
         for (p, q) in pos.iter().zip(f["points"].as_array().unwrap()) {
             assert!((p.0 - q[0].as_f64().unwrap()).abs() < 1e-6 && (p.1 - q[1].as_f64().unwrap()).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn a_device_with_one_light_counts_but_not_the_boards_own_header() {
+        let one = |kind| Device { kind, name: "Thing".into(), modes: vec![("Direct".into(), 0)], zones: vec![Zone { name: "z".into(), count: 1, min: 1, max: 1, matrix: None }], ..Default::default() };
+        let found = |d| lights(&[d], &Map::new()).into_iter().map(|l| (l.id, l.leds)).collect::<Vec<_>>();
+        assert_eq!(found(one(6)), [("pc-thing".to_string(), 1)]); // a mouse that takes live colors
+        assert!(found(one(TYPE_BOARD)).is_empty() && found(one(TYPE_GPU)).is_empty());
+        assert!(found(Device { modes: vec![("Custom".into(), 1 << 9)], ..one(6) }).is_empty()); // one that saves every color
     }
 
     #[test]

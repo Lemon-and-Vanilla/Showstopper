@@ -22,6 +22,7 @@ const RESIZE_ZONE: u32 = 1000;
 const UPDATE_LEDS: u32 = 1050;
 const SET_CUSTOM_MODE: u32 = 1100;
 
+pub const TYPE_BOARD: i32 = 0;
 pub const TYPE_GPU: i32 = 2;
 const TYPE_MOUSE: i32 = 6;
 
