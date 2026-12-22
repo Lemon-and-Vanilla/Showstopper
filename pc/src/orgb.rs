@@ -10,6 +10,8 @@ use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 
+/// Where OpenRGB answers
+pub const PORT: u16 = 6742;
 const AUTOMATIC_SAVE: u32 = 1 << 9;
 const REQUEST_COUNT: u32 = 0;
 const REQUEST_DATA: u32 = 1;
@@ -143,8 +145,8 @@ pub fn parse_device(index: u32, data: &[u8]) -> io::Result<Device> {
 }
 
 impl Client {
-    pub fn connect() -> io::Result<Client> {
-        let addr = SocketAddr::from(([127, 0, 0, 1], 6742));
+    pub fn connect(port: u16) -> io::Result<Client> {
+        let addr = SocketAddr::from(([127, 0, 0, 1], port));
         let s = TcpStream::connect_timeout(&addr, Duration::from_millis(200))?;
         s.set_read_timeout(Some(Duration::from_secs(10)))?;
         s.set_write_timeout(Some(Duration::from_secs(5)))?;

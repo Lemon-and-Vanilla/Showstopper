@@ -335,8 +335,8 @@ impl App {
     }
 
     /// Talk to OpenRGB until the connection breaks
-    fn drive(&self) -> std::io::Result<()> {
-        let mut client = Client::connect()?;
+    fn drive(&self, port: u16) -> std::io::Result<()> {
+        let mut client = Client::connect(port)?;
         self.scan(&mut client)?;
         let mut sent: HashMap<u32, (Vec<[u8; 3]>, Instant)> = HashMap::new();
         let mut scanned = Instant::now();
@@ -382,9 +382,10 @@ impl App {
         }
     }
 
-    pub fn run(self: Arc<Self>) {
+    /// `port`: OpenRGB's
+    pub fn run(self: Arc<Self>, port: u16) {
         std::thread::spawn(move || loop {
-            let _ = self.drive();
+            let _ = self.drive(port);
             let mut st = lock(&self.state);
             (st.connected, st.mouse_color) = (false, None);
             drop(st);

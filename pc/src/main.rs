@@ -3,7 +3,7 @@
 
 use showstopper_pc::player::{lock, App};
 use showstopper_pc::store::Store;
-use showstopper_pc::{desk, govee, house, looks, web};
+use showstopper_pc::{desk, govee, house, looks, orgb, web};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -50,7 +50,7 @@ fn main() {
         return;
     }
     desk::begin(&mut lock(&app.store)); // only by the one that runs, before any light is found
-    app.clone().run();
+    app.clone().run(orgb::PORT);
     govee::run(app.clone());
     house::run(app.clone());
     let mode = lock(&app.store).data["settings"]["mode"].as_str().unwrap_or("off").to_string();
