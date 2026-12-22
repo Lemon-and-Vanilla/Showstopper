@@ -50,6 +50,12 @@ fn stream(on: bool) -> Vec<u8> {
 struct Strip {
     s: UdpSocket,
     to: SocketAddr,
+    /// its own number, the same whatever its address
+    id: String,
+}
+
+fn number(data: &Value) -> &str {
+    data["device"].as_str().unwrap_or("")
 }
 
 impl Strip {
@@ -130,9 +136,9 @@ fn find() -> Option<(Strip, usize)> {
         for s in &sockets {
             let mut buf = [0; 2048];
             while let Ok((n, from)) = s.recv_from(&mut buf) {
-                let zones = serde_json::from_slice(&buf[..n]).ok().and_then(|v| ours(&v));
-                if let (Some(zones), Ok(s)) = (zones, s.try_clone()) {
-                    return Some((Strip { s, to: SocketAddr::new(from.ip(), 4003) }, zones));
+                let Ok(reply) = serde_json::from_slice::<Value>(&buf[..n]) else { continue };
+                if let (Some(zones), Ok(s)) = (ours(&reply), s.try_clone()) {
+                    return Some((Strip { s, to: SocketAddr::new(from.ip(), 4003), id: number(&reply["msg"]["data"]).into() }, zones));
                 }
             }
         }
@@ -155,22 +161,27 @@ fn drive(app: &App, strip: &Strip, model: usize) -> io::Result<()> {
     let mut zones = chosen.filter(|z| ZONES.contains(z)).unwrap_or(model);
     let gone = || io::Error::new(io::ErrorKind::TimedOut, "the strip stopped answering");
     let pause = || std::thread::sleep(Duration::from_millis(150)); // back-to-back commands can be dropped
-    let before = strip.status().ok_or_else(gone)?;
+    // how it was before Showstopper took it: kept on disk until it is handed back, as the connection or the PC can go first
+    let before = {
+        let found = strip.status().ok_or_else(gone)?;
+        let mut store = lock(&app.store);
+        if !store.data["settings"]["strip_before"].is_object() {
+            store.data["settings"]["strip_before"] = found;
+            let _ = store.save();
+        }
+        store.data["settings"]["strip_before"].clone()
+    };
     let dim = before["brightness"].as_u64().filter(|b| (1..100).contains(b));
-    let start = |on: bool| -> io::Result<()> {
-        if !on {
-            strip.send("turn", json!({"value": 1}))?;
-            pause();
-        }
-        if dim.is_some() {
-            strip.send("brightness", json!({"value": 100}))?; // the colors carry the brightness
-            pause();
-        }
+    let start = || -> io::Result<()> {
+        strip.send("turn", json!({"value": 1}))?;
+        pause();
+        strip.send("brightness", json!({"value": 100}))?; // the colors carry the brightness
+        pause();
         strip.raw(&stream(true))?;
         pause();
         Ok(())
     };
-    start(before["onOff"] == 1)?;
+    start()?;
     {
         let mut st = lock(&app.state);
         st.backlight = true;
@@ -191,6 +202,7 @@ fn drive(app: &App, strip: &Strip, model: usize) -> io::Result<()> {
     // what it should show now, and every picture since the last one sent
     let (mut now, mut fresh): (Vec<[u8; 3]>, Vec<Vec<[u8; 3]>>) = (vec![], vec![]);
     let (mut asked, mut heard, mut turn) = (Instant::now(), Instant::now(), 0);
+    let mut lost = false; // it stopped taking the stream
     while !QUIT.load(Ordering::Relaxed) {
         let shown = lock(&app.state).now.get(LIGHT).cloned().unwrap_or_default();
         if shown != now {
@@ -227,17 +239,22 @@ fn drive(app: &App, strip: &Strip, model: usize) -> io::Result<()> {
         while let Some((cmd, data)) = strip.answer() {
             if cmd == "scan" {
                 // its address can pass to another light, one of the house's: only the right model keeps this going
-                if ours(&json!({"msg": {"cmd": cmd, "data": data}})) != Some(model) {
+                if number(&data) != strip.id || ours(&json!({"msg": {"cmd": cmd, "data": data}})) != Some(model) {
                     return Err(gone());
                 }
                 heard = Instant::now();
+                if std::mem::take(&mut lost) {
+                    start()?;
+                    sent.clear();
+                }
             }
-            // it lost power for a moment, or was switched off elsewhere: Showstopper is in charge of it, so take it back
+            // it lost power for a moment, or was switched off elsewhere: Showstopper is in charge of it, so take it back,
+            // once a scan says it is still this strip at that address
             let armed = data["pt"].as_str().and_then(|p| STANDARD.decode(p).ok()).filter(|p| p.len() > 4 && p[3] == 0xB2).map(|p| p[4] == 1);
             let off = cmd == "devStatus" && data["onOff"] == 0;
-            if off || (cmd == "status" && armed == Some(false)) {
-                start(!off)?;
-                sent.clear();
+            if (off || (cmd == "status" && armed == Some(false))) && !lost {
+                lost = true;
+                scan(&strip.s)?;
             }
         }
         if heard.elapsed() > Duration::from_secs(30) {
@@ -254,6 +271,9 @@ fn drive(app: &App, strip: &Strip, model: usize) -> io::Result<()> {
     if before["onOff"] == 0 {
         strip.send("turn", json!({"value": 0}))?;
     }
+    let mut store = lock(&app.store);
+    store.data["settings"]["strip_before"] = Value::Null;
+    let _ = store.save();
     Ok(())
 }
 
@@ -306,11 +326,12 @@ mod tests {
     /// A pretend strip on this PC: colors that change 30 times a second reach it promptly, and never faster than it can take
     #[test]
     fn the_strip_gets_fresh_colors_at_a_pace_it_can_take() {
+        another_light_at_its_address_is_left_alone(); // one after the other: they share QUIT
         let far = UdpSocket::bind("127.0.0.1:0").unwrap();
         let near = UdpSocket::bind("127.0.0.1:0").unwrap();
         near.set_nonblocking(true).unwrap();
         far.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
-        let strip = Strip { s: near, to: far.local_addr().unwrap() };
+        let strip = Strip { s: near, to: far.local_addr().unwrap(), id: String::new() };
         let dir = std::env::temp_dir().join(format!("showstopper-strip-{}", std::process::id()));
         let app = Arc::new(App { store: std::sync::Mutex::new(crate::store::Store::open(dir.clone()).unwrap()), state: Default::default(), show_window: Default::default(), menu: Default::default() });
         let a = app.clone();
@@ -345,5 +366,54 @@ mod tests {
         println!("{} pictures, {late} ms late on average, gaps {gaps:?}", got.len());
         assert!(got.len() > 25 && got.len() <= 3000 / 62 + 1, "{} pictures", got.len());
         assert!(late < 60, "{late} ms late");
+    }
+
+    fn another_light_at_its_address_is_left_alone() {
+        let far = UdpSocket::bind("127.0.0.1:0").unwrap();
+        far.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let dir = std::env::temp_dir().join(format!("showstopper-strip-address-{}", std::process::id()));
+        let app = Arc::new(App { store: std::sync::Mutex::new(crate::store::Store::open(dir.clone()).unwrap()), state: Default::default(), show_window: Default::default(), menu: Default::default() });
+        // each time: how it says it is, then (after 1 s) what is said from its address, and the commands that came of it
+        let mut round = |bright: u64, said: &[Value], quit: bool| {
+            let near = UdpSocket::bind("127.0.0.1:0").unwrap();
+            near.set_nonblocking(true).unwrap();
+            let strip = Strip { s: near, to: far.local_addr().unwrap(), id: "ours".into() };
+            let a = app.clone();
+            let driver = std::thread::spawn(move || drive(&a, &strip, 10).is_ok());
+            let (begun, mut buf, mut told, mut after, mut to) = (Instant::now(), [0; 2048], false, vec![], None);
+            while !driver.is_finished() && begun.elapsed() < Duration::from_millis(2600) {
+                if begun.elapsed() > Duration::from_secs(1) && !told {
+                    told = true;
+                    said.iter().for_each(|v| { far.send_to(json!({"msg": v}).to_string().as_bytes(), to.unwrap()).unwrap(); });
+                }
+                let Ok((n, from)) = far.recv_from(&mut buf) else { continue };
+                to = Some(from);
+                let v: Value = serde_json::from_slice(&buf[..n]).unwrap();
+                match v["msg"]["cmd"].as_str().unwrap() {
+                    "devStatus" if !told => { far.send_to(json!({"msg": {"cmd": "devStatus", "data": {"onOff": 1, "brightness": bright}}}).to_string().as_bytes(), from).unwrap(); }
+                    c @ ("turn" | "brightness") if told => after.push(format!("{c} {}", v["msg"]["data"]["value"])),
+                    _ => {}
+                }
+            }
+            let ended = driver.is_finished();
+            QUIT.store(quit, Ordering::Relaxed);
+            while !driver.is_finished() || quit {
+                let Ok((n, _)) = far.recv_from(&mut buf) else { if driver.is_finished() { break } else { continue } };
+                let v: Value = serde_json::from_slice(&buf[..n]).unwrap();
+                if v["msg"]["cmd"] == "brightness" { after.push(format!("back to {}", v["msg"]["data"]["value"])); }
+            }
+            driver.join().unwrap();
+            (ended, after)
+        };
+        let off = json!({"cmd": "devStatus", "data": {"onOff": 0}});
+        let scan = |sku: &str, id: &str| json!({"cmd": "scan", "data": {"sku": sku, "device": id}});
+        // one of the house's own has the address now, and is off: it isn't switched on
+        assert_eq!(round(40, &[off.clone(), scan("H702C", "other")], false), (true, vec![]));
+        assert_eq!(round(100, &[off.clone(), scan("H6609", "another")], false), (true, vec![]));
+        // it is ours: taken back. And handed back as it was the first time, not as we left it when the line dropped
+        assert_eq!(round(100, &[off.clone(), scan("H6609", "ours")], true), (false, ["turn 1", "brightness 100", "back to 40"].map(String::from).to_vec()));
+        assert!(lock(&app.store).data["settings"]["strip_before"].is_null());
+        QUIT.store(false, Ordering::Relaxed);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
