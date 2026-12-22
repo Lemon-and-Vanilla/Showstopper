@@ -16,6 +16,9 @@ pub const LIGHT: &str = "pc-backlight";
 /// (model, zones) of the monitor strips it may drive. The zones run clockwise from the bottom left, seen from the front.
 const MODELS: [(&str, usize); 1] = [("H6609", 10)];
 const LISTEN: u16 = 4002;
+/// The shortest time between two pictures. Measured on the H6609: 16 a second all arrive; at 20 it drops most of what
+/// it's sent and shows the rest late.
+const GAP: Duration = Duration::from_millis(62);
 /// Set when the program is closing: the strip is handed back
 pub static QUIT: AtomicBool = AtomicBool::new(false);
 pub static DONE: AtomicBool = AtomicBool::new(true);
@@ -171,21 +174,24 @@ fn drive(app: &App, strip: &Strip, zones: usize) -> io::Result<()> {
     drop(store);
     DONE.store(false, Ordering::Relaxed);
     let (mut sent, mut sent_at) = (vec![], Instant::now());
-    let (mut asked, mut heard) = (Instant::now(), Instant::now());
+    let (mut asked, mut heard, mut turn) = (Instant::now(), Instant::now(), 0);
     while !QUIT.load(Ordering::Relaxed) {
-        let tick = Instant::now();
         let shown = lock(&app.state).now.get(LIGHT).cloned().unwrap_or_default();
         // a layout that gives it another number of bulbs is stretched over its zones
         let colors: Vec<[u8; 3]> = (0..zones).filter_map(|i| shown.get(i * shown.len() / zones).copied()).collect();
-        if colors.len() == zones && (colors != sent || sent_at.elapsed() > Duration::from_secs(2)) {
+        let wait = if colors == sent { Duration::from_secs(2) } else { GAP };
+        if colors.len() == zones && (sent.is_empty() || sent_at.elapsed() >= wait) {
             strip.raw(&frame(&colors))?;
             (sent, sent_at) = (colors, Instant::now());
         }
-        if asked.elapsed() > Duration::from_secs(5) {
-            strip.send("status", json!({}))?; // is it still taking the stream?
-            strip.send("devStatus", json!({}))?;
-            scan(&strip.s)?;
-            asked = Instant::now();
+        // one question at a time, so that they don't hold up the colors
+        if asked.elapsed() > Duration::from_secs(2) {
+            match turn % 3 {
+                0 => strip.send("status", json!({}))?, // is it still taking the stream?
+                1 => strip.send("devStatus", json!({}))?,
+                _ => scan(&strip.s)?,
+            }
+            (asked, turn) = (Instant::now(), turn + 1);
         }
         while let Some((cmd, data)) = strip.answer() {
             if cmd == "scan" {
@@ -206,7 +212,7 @@ fn drive(app: &App, strip: &Strip, zones: usize) -> io::Result<()> {
         if heard.elapsed() > Duration::from_secs(30) {
             return Err(gone());
         }
-        std::thread::sleep(Duration::from_millis(33).saturating_sub(tick.elapsed()));
+        std::thread::sleep(Duration::from_millis(4)); // short: a new color goes out as soon as there is one
     }
     strip.raw(&stream(false))?;
     pause();
@@ -262,5 +268,48 @@ mod tests {
         assert_eq!(ours(&reply("scan", "H702C")), None);
         assert_eq!(ours(&reply("devStatus", "H6609")), None);
         assert_eq!(ours(&json!({})), None);
+    }
+    /// A pretend strip on this PC: colors that change 30 times a second reach it promptly, and never faster than it can take
+    #[test]
+    fn the_strip_gets_fresh_colors_at_a_pace_it_can_take() {
+        let far = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let near = UdpSocket::bind("127.0.0.1:0").unwrap();
+        near.set_nonblocking(true).unwrap();
+        far.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+        let strip = Strip { s: near, to: far.local_addr().unwrap() };
+        let dir = std::env::temp_dir().join(format!("showstopper-strip-{}", std::process::id()));
+        let app = Arc::new(App { store: std::sync::Mutex::new(crate::store::Store::open(dir.clone()).unwrap()), state: Default::default(), show_window: Default::default() });
+        let a = app.clone();
+        let driver = std::thread::spawn(move || drive(&a, &strip, 10));
+        let begun = Instant::now();
+        let a = app.clone();
+        let painter = std::thread::spawn(move || {
+            while begun.elapsed() < Duration::from_secs(3) {
+                let ms = begun.elapsed().as_millis() as u16;
+                lock(&a.state).now.insert(LIGHT.into(), vec![[(ms >> 8) as u8, ms as u8, 0]; 10]);
+                std::thread::sleep(Duration::from_millis(33));
+            }
+            QUIT.store(true, Ordering::Relaxed);
+        });
+        let (mut buf, mut got) = ([0; 2048], vec![]);
+        while let Ok((n, from)) = far.recv_from(&mut buf) {
+            let v: Value = serde_json::from_slice(&buf[..n]).unwrap();
+            if v["msg"]["cmd"] == "devStatus" {
+                let state = json!({"msg": {"cmd": "devStatus", "data": {"onOff": 1, "brightness": 100, "color": {"r": 0, "g": 0, "b": 0}}}});
+                far.send_to(state.to_string().as_bytes(), from).unwrap();
+            }
+            let p = v["msg"]["data"]["pt"].as_str().map(|p| STANDARD.decode(p).unwrap()).unwrap_or_default();
+            if p.get(3) == Some(&0xB0) {
+                got.push((begun.elapsed().as_millis() as u64, (p[6] as u64) << 8 | p[7] as u64));
+            }
+        }
+        painter.join().unwrap();
+        driver.join().unwrap().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+        let gaps: Vec<u64> = got.windows(2).map(|w| w[1].0 - w[0].0).collect();
+        let late = got.iter().map(|(at, made)| at - made).sum::<u64>() / got.len() as u64;
+        println!("{} pictures, {late} ms late on average, gaps {gaps:?}", got.len());
+        assert!(got.len() > 25 && got.len() <= 3000 / 62 + 1, "{} pictures", got.len());
+        assert!(late < 40, "{late} ms late");
     }
 }

@@ -95,3 +95,7 @@ My commits use the same neutral author as the rest of the repo.
 - A song's analysis comes from `/api/pc/analysis/{id}`, with the old address as the fallback.
 - Songs added on the PC are analyzed with `showstopper_engine::analysis` (ffmpeg was already on this PC).
 - The PC does not send `"pc": true` in its version: it adds its own House | Gaming switch, so a second link isn't needed.
+- Checked against the beta: all three PC lights are in the house's list and in the set "PC".
+- **For the house's Govee streaming too:** the H6609 takes at most about 16 pictures a second over the LAN. At 20 it stops
+  answering most questions and what it shows falls behind. It was measured by timing its answers to `devStatus` while
+  streaming; other models may have a limit of their own.
