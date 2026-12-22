@@ -40,7 +40,9 @@ pub fn begin(dir: &Path) {
     *LOG.lock().unwrap_or_else(PoisonError::into_inner) = Some(Log { file: dir.join("log.txt"), last: HashMap::new() });
     let usual = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |p| {
-        note("crash", &p.to_string());
+        // only what the code itself says: the rest can quote settings, or the folder it was built in
+        let at = p.location().map_or(String::new(), |l| format!("{} line {}", l.file().rsplit(['/', '\\']).next().unwrap_or(""), l.line()));
+        note("crash", &format!("{at}: {}", p.payload().downcast_ref::<&'static str>().unwrap_or(&"")));
         usual(p);
     }));
 }
@@ -77,7 +79,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.join("log.txt")).unwrap();
         let said: Vec<_> = text.lines().filter_map(|l| l.split_once(" test: ").map(|p| p.1)).collect();
         assert_eq!(said, ["connected", "gone", "connected"]);
-        assert!(text.contains("a test crash") && today().len() == 10);
+        assert!(text.contains("crash: log.rs line") && text.contains("a test crash") && today().len() == 10);
         *LOG.lock().unwrap() = None;
         std::fs::remove_dir_all(dir).unwrap();
     }

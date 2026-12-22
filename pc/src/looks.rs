@@ -81,9 +81,8 @@ fn keep_designs(store: &mut Store, look: &Value) {
         if known || all.len() >= MOST || all.iter().any(|d| d["px"] == v["px"]) {
             continue;
         }
-        let shape = all.iter().find(|d| d["px"].as_array().map(Vec::len) == v["px"].as_array().map(Vec::len)).map_or(json!(""), |d| d["shape"].clone());
         let name: String = format!("Before {}", look["name"].as_str().unwrap_or("a look")).chars().take(60).collect();
-        all.push(json!({"id": new_id(), "name": name, "shape": shape, "px": v["px"]}));
+        all.push(json!({"id": new_id(), "name": name, "shape": "", "px": v["px"]}));
     }
 }
 

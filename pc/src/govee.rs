@@ -221,14 +221,17 @@ fn drive(app: &App, strip: &Strip, model: usize) -> io::Result<()> {
         // a layout that gives it another number of bulbs is stretched over its zones
         let colors: Vec<[u8; 3]> = (0..zones).filter_map(|i| shown.get(i * shown.len() / zones).copied()).collect();
         let wait = if colors == sent { Duration::from_secs(2) } else { gap };
-        if colors.len() == zones && (sent.is_empty() || sent_at.elapsed() >= wait) {
+        if !lost && colors.len() == zones && (sent.is_empty() || sent_at.elapsed() >= wait) {
             strip.raw(&frame(&colors))?;
             (sent, sent_at) = (colors, Instant::now());
             fresh.clear();
         }
         // it takes one message at a time, so a question costs it a picture: fewer of them while colors move
         let quiet = sent_at.elapsed() > gap;
-        if asked.elapsed() > Duration::from_secs(if quiet { 2 } else { 6 }) && sent_at.elapsed() > gap / 2 {
+        if lost && asked.elapsed() > Duration::from_secs(1) {
+            scan(&strip.s)?; // nothing else goes there until it says who it is
+            asked = Instant::now();
+        } else if !lost && asked.elapsed() > Duration::from_secs(if quiet { 2 } else { 6 }) && sent_at.elapsed() > gap / 2 {
             match turn % 4 {
                 0 => strip.send("status", json!({}))?, // is it still taking the stream?
                 2 => strip.send("devStatus", json!({}))?,
@@ -261,6 +264,9 @@ fn drive(app: &App, strip: &Strip, model: usize) -> io::Result<()> {
             return Err(gone());
         }
         std::thread::sleep(Duration::from_millis(4)); // short: a new color goes out as soon as there is one
+    }
+    if lost {
+        return Ok(()); // it may be another light: handed back the next time
     }
     strip.raw(&stream(false))?;
     pause();
@@ -392,6 +398,7 @@ mod tests {
                 match v["msg"]["cmd"].as_str().unwrap() {
                     "devStatus" if !told => { far.send_to(json!({"msg": {"cmd": "devStatus", "data": {"onOff": 1, "brightness": bright}}}).to_string().as_bytes(), from).unwrap(); }
                     c @ ("turn" | "brightness") if told => after.push(format!("{c} {}", v["msg"]["data"]["value"])),
+                    c if told && begun.elapsed() > Duration::from_millis(1300) && !said.iter().any(|v| v["cmd"] == "scan") => after.push(c.into()),
                     _ => {}
                 }
             }
@@ -400,7 +407,7 @@ mod tests {
             while !driver.is_finished() || quit {
                 let Ok((n, _)) = far.recv_from(&mut buf) else { if driver.is_finished() { break } else { continue } };
                 let v: Value = serde_json::from_slice(&buf[..n]).unwrap();
-                if v["msg"]["cmd"] == "brightness" { after.push(format!("back to {}", v["msg"]["data"]["value"])); }
+                if v["msg"]["cmd"] == "turn" || v["msg"]["cmd"] == "brightness" { after.push(format!("back to {}", v["msg"]["data"]["value"])); }
             }
             driver.join().unwrap();
             (ended, after)
@@ -410,6 +417,9 @@ mod tests {
         // one of the house's own has the address now, and is off: it isn't switched on
         assert_eq!(round(40, &[off.clone(), scan("H702C", "other")], false), (true, vec![]));
         assert_eq!(round(100, &[off.clone(), scan("H6609", "another")], false), (true, vec![]));
+        // nobody says who is there: it gets nothing more, not even at the end
+        assert_eq!(round(40, &[off.clone()], true), (false, vec![]));
+        QUIT.store(false, Ordering::Relaxed);
         // it is ours: taken back. And handed back as it was the first time, not as we left it when the line dropped
         assert_eq!(round(100, &[off.clone(), scan("H6609", "ours")], true), (false, ["turn 1", "brightness 100", "back to 40"].map(String::from).to_vec()));
         assert!(lock(&app.store).data["settings"]["strip_before"].is_null());

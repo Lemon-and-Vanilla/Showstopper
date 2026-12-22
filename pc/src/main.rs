@@ -73,7 +73,6 @@ fn main() {
         return;
     }
     log::note("start", concat!("Showstopper ", env!("CARGO_PKG_VERSION"), " started."));
-    lock(&app.store).keep_todays();
     desk::begin(&mut lock(&app.store)); // only by the one that runs, before any light is found
     app.clone().run(orgb::PORT);
     govee::run(app.clone());

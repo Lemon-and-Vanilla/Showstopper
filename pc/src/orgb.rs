@@ -205,13 +205,14 @@ impl Client {
         self.changed = false;
         let v = self.ask(REQUEST_COUNT, 0, &[])?;
         let n = u32::from_le_bytes(v.get(..4).ok_or_else(|| bad("no count"))?.try_into().unwrap());
-        let mut all = vec![];
+        let (mut all, mut odd) = (vec![], String::new());
         for i in 0..n.min(64) {
             match parse_device(i, &self.ask(REQUEST_DATA, i, &3u32.to_le_bytes())?) {
                 Ok(d) => all.push(d),
-                Err(e) => crate::log::note("device", &format!("Device {i} in OpenRGB's list can't be used: {e}.")), // the others can
+                Err(e) => odd += &format!(" Number {i} in OpenRGB's list can't be used: {e}."), // the others can
             }
         }
+        crate::log::note("devices", &format!("{} found.{odd}", all.len()));
         Ok(all)
     }
 

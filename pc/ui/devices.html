@@ -125,6 +125,7 @@ function fillWith(which, colorOf) {
   saveDesign();
 }
 function saveDesign() {
+  allowed = null;
   settle(light());
   light().painted = true;
   paint();

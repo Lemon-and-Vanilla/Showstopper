@@ -53,7 +53,7 @@ impl Store {
     }
 
     /// A copy of the settings as they are, once a day; the last seven days with one are kept
-    pub fn keep_todays(&self) {
+    fn keep_todays(&self) {
         let days = self.dir.join("days");
         let today = days.join(format!("{}.json", log::today()));
         if today.exists() || std::fs::create_dir_all(&days).is_err() || std::fs::copy(self.dir.join("data.json"), today).is_err() {
@@ -77,6 +77,7 @@ impl Store {
         out.sync_all()?; // on disk before it takes the old one's place
         drop(out);
         let file = self.dir.join("data.json");
+        self.keep_todays(); // as they were before the day's first change
         if file.exists() {
             std::fs::copy(&file, self.dir.join("data.json.bak"))?;
         }
@@ -93,15 +94,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("showstopper-store-{}", new_id()));
         let mut s = Store::open(dir.clone()).unwrap();
         assert_eq!(s.data, empty()); // the first start ever
-        s.keep_todays(); // nothing to keep yet
         s.data["settings"]["away"] = json!(5);
-        s.save().unwrap();
-        s.save().unwrap();
+        s.save().unwrap(); // nothing to keep yet
         for day in 10..20 {
             std::fs::create_dir_all(dir.join("days")).unwrap();
             std::fs::write(dir.join(format!("days/2020-01-{day}.json")), "{}").unwrap();
         }
-        s.keep_todays();
+        s.save().unwrap();
         let mut days: Vec<_> = std::fs::read_dir(dir.join("days")).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
         days.sort();
         assert_eq!((days.len(), days[0].as_str()), (7, "2020-01-14.json"));

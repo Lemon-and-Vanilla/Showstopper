@@ -22,7 +22,8 @@ if ($Remove) {
 }
 New-Item -ItemType Directory -Force $dir | Out-Null
 Start-Sleep -Milliseconds 500
-if (-not $Undo -and (Test-Path "$dir\showstopper-pc.exe")) { Copy-Item "$dir\showstopper-pc.exe" "$dir\showstopper-pc-before.exe" -Force }
+# the same one again (say, installed twice) isn't a version before
+if (-not $Undo -and (Test-Path "$dir\showstopper-pc.exe") -and (Get-FileHash $Exe).Hash -ne (Get-FileHash "$dir\showstopper-pc.exe").Hash) { Copy-Item "$dir\showstopper-pc.exe" "$dir\showstopper-pc-before.exe" -Force }
 Copy-Item $Exe "$dir\showstopper-pc.exe" -Force
 Set-ItemProperty $run Showstopper "`"$dir\showstopper-pc.exe`" --hidden"
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)

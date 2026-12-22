@@ -162,12 +162,13 @@ pub fn run(app: Arc<App>) {
         let ok = base.as_ref().is_some_and(|b| follow(&app, b).is_some());
         if !ok {
             // with no lights to say hello with, the server may still be there
+            let wanted = base.is_some();
             let there = light_ids(&app).is_empty() && base.is_some_and(|b| get(&b, "/api/version").is_some());
             let mut st = lock(&app.state);
             st.server_online = there;
             st.house = None;
             drop(st);
-            if !there {
+            if wanted && !there {
                 crate::log::note("house", "No connection to the server.");
             }
             std::thread::sleep(Duration::from_secs(3));

@@ -73,6 +73,7 @@ fn capture(picture: &Mutex<Picture>, on: &AtomicBool) -> Result<(), Box<dyn std:
     // plain 8-bit colors, also when the screen is in HDR
     let mut dup = DxgiDuplicationApi::new_options(Monitor::primary()?, &[DxgiDuplicationFormat::Bgra8])?;
     let mut tight = vec![];
+    crate::log::note("screen", "It is being read.");
     while on.load(Ordering::Relaxed) {
         let started = Instant::now();
         match dup.acquire_next_frame(100) {
