@@ -213,8 +213,10 @@ fn set_leds(app: &App, id: &str, leds: u64) {
         if let Some(a) = store.data["layout"]["fixtures"].as_array_mut() {
             a.retain(|f| f["deviceId"] != id);
         }
-        if let Some(m) = store.data["placed"].as_object_mut() {
-            m.shift_remove(id);
+        for shown in ["placed", "photo_layout_placed", "drawn_layout_placed"] {
+            if let Some(m) = store.data[shown].as_object_mut() {
+                m.shift_remove(id);
+            }
         }
     }
     if light.leds > 0 {

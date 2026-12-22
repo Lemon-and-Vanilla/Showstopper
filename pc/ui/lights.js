@@ -1,6 +1,7 @@
-// Shared by the PC's own pages: talking to the program, and the lights' colors as they change.
+// Shared by the PC's own pages: talking to the program, the lights' colors as they change, how each device is drawn,
+// and the little moving pictures of the effects.
 const $ = (s) => document.querySelector(s);
-const SWATCHES = [["Red", "#ff0000"], ["Orange", "#ff5a00"], ["Amber", "#ff8c32"], ["Green", "#00ff28"], ["Cyan", "#00ffd0"], ["Blue", "#0050ff"], ["Purple", "#8000ff"], ["Pink", "#ff0080"], ["White", "#ffffff"]];
+const SWATCHES = [["Red", "#ff0000"], ["Orange", "#ff5a00"], ["Amber", "#ff8c32"], ["Yellow", "#ffd000"], ["Green", "#00ff28"], ["Cyan", "#00ffd0"], ["Sky", "#00a0ff"], ["Blue", "#0030ff"], ["Purple", "#8000ff"], ["Pink", "#ff0080"], ["White", "#ffffff"]];
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.append(...kids); return e; };
 const html = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 async function api(path, body) {
@@ -26,4 +27,252 @@ async function watchLights(show) {
     } catch { wait = 500; /* the program is restarting */ }
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, wait)));
   }
+}
+
+// ---- controls, made of the shared style's pieces
+const put = (e, key, more = {}) => { e.setAttribute("data-key", key); for (const k in more) e.setAttribute(k, more[k]); return e; };
+const button = (key, textContent, onclick, more = {}, className = "btn small") => put(html("button", { type: "button", className, textContent, onclick }), key, more);
+const icon = (d) => el("svg", { class: "ic", viewBox: "0 0 24 24", "aria-hidden": "true" }, el("path", { d }));
+/** A row of choices, one of them on: [value, text, icon?] */
+function seg(key, label, choices, value, pick, full = true) {
+  return html("div", { className: full ? "seg full" : "seg", role: "group", ariaLabel: label }, ...choices.map(([v, text, d]) => {
+    const b = put(html("button", { type: "button", onclick: () => pick(v) }), `${key} ${v}`, { "aria-pressed": v === value });
+    if (d) b.append(icon(d));
+    b.append(text);
+    return b;
+  }));
+}
+/** A slider with what it is and its value over it. `moving` is told while it moves, `done` when it's let go. */
+function slider(key, name, [min, max, step], value, words, done, moving) {
+  const s = put(html("input", { type: "range", id: "s-" + key, min, max, step, value }), key), said = html("b", { textContent: words(+value) });
+  s.oninput = () => { said.textContent = words(+s.value); moving?.(+s.value); };
+  s.onchange = () => done(+s.value);
+  return html("label", { className: "fld" }, html("span", { className: "kv" }, html("span", { textContent: name }), said), s);
+}
+const section = (title, ...kids) => html("section", { className: "sec" }, ...(title ? [html("div", { className: "eyebrow", textContent: title })] : []), ...kids);
+/** A round button for any color */
+function anyColor(key, value, pick, className = "sw any", title = "Any color") {
+  const i = put(html("input", { type: "color", value, title, ariaLabel: title }), key);
+  i.onchange = () => pick(i.value);
+  return html("span", { className }, i);
+}
+function swatches(key, value, pick, more = []) {
+  return html("div", { className: "swatches" }, ...[...SWATCHES, ...more].map(([name, c]) => {
+    const b = button(`${key} ${name}`, "", () => pick(c), { title: name, "aria-label": name, "aria-pressed": c === value }, c === "#000000" ? "sw eraser" : "sw");
+    if (c !== "#000000") b.style.background = c;
+    return b;
+  }), anyColor(key + " any", value, pick));
+}
+
+// ---- colors
+const rgbOf = (c) => { const n = parseInt(c.replace("#", ""), 16) || 0; return [n >> 16, n >> 8 & 255, n & 255]; };
+const hexOf = (c) => "#" + c.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("");
+const blend = (a, b, k) => { const x = rgbOf(a), y = rgbOf(b); return hexOf(x.map((v, i) => v + (y[i] - v) * k)); };
+/** A full, bright color; `k` goes round the color wheel once from 0 to 1 */
+const wheel = (k) => hexOf([0, 1 / 3, 2 / 3].map((o) => 255 * Math.min(1, Math.max(0, Math.abs((((k - o) % 1) + 1) % 1 - .5) * 6 - 1))));
+const PALETTES = [["Rainbow", ["#ff0000", "#ffb000", "#38ff00", "#00ffd0", "#0040ff", "#c000ff"]], ["Sunset", ["#ff2a00", "#ff7a00", "#ff0070", "#5a00c8"]], ["Ocean", ["#001aff", "#0080ff", "#00ffd5"]],
+  ["Fire", ["#ff0000", "#ff5000", "#ffb400"]], ["Aurora", ["#00ff6a", "#00d0ff", "#7a00ff"]], ["Candy", ["#ff0080", "#ff70c0", "#40c8ff"]], ["Forest", ["#00ff2a", "#7dff00", "#008a2e"]], ["Lava lamp", ["#7a00ff", "#ff00c8", "#ff5a00"]],
+  ["Ice", ["#ffffff", "#80d8ff", "#0060ff"]], ["Gold", ["#ff8c00", "#ffd060", "#ff5a00"]], ["Vapor", ["#ff00d4", "#7a3cff", "#00e5ff"]], ["Christmas", ["#ff0000", "#00ff20", "#ffffff"]]];
+const barOf = (colors, sharp) => colors.length < 2 ? colors[0] : `linear-gradient(90deg, ${sharp ? colors.map((c, i) => `${c} ${i / colors.length * 100}% ${(i + 1) / colors.length * 100}%`).join() : colors.join()})`;
+/** Palettes to pick from: the ready-made ones and the owner's own. `drop` takes one of the owner's off. */
+function paletteGrid(key, value, mine, pick, drop) {
+  const same = JSON.stringify(value);
+  const one = (name, colors, k) => {
+    const bar = html("span", { className: "bar" }), b = put(html("button", { type: "button", className: "pal", title: name, onclick: () => pick([...colors]) }, bar, html("span", { textContent: name })), `${key} ${k}`, { "aria-pressed": JSON.stringify(colors) === same });
+    bar.style.background = barOf(colors);
+    return b;
+  };
+  return html("div", { className: "pals" }, ...PALETTES.map(([name, colors]) => one(name, colors, name)), ...mine.map((p) => {
+    const b = one(p.name, p.colors, p.id);
+    return drop ? html("span", { className: "saved" }, b, button("drop " + p.id, "×", () => drop(p), { "aria-label": `Remove ${p.name}`, title: "Remove" }, "x")) : b;
+  }));
+}
+
+// ---- where each key is on a full-size keyboard: x, y, width, height, in key widths
+const KEYS = {};
+{
+  const row = (y, x, ...keys) => { for (const k of keys) { if (typeof k === "number") { x += k; continue; } const [name, w = 1, h = 1] = [].concat(k); KEYS[name] = [x, y, w, h]; x += w; } };
+  row(0, 0, "Escape", 1, "F1", "F2", "F3", "F4", .5, "F5", "F6", "F7", "F8", .5, "F9", "F10", "F11", "F12", .25, "Print Screen", "Scroll Lock", "Pause/Break");
+  row(1.5, 0, "`", ..."1234567890-=", ["Backspace", 2], .25, "Insert", "Home", "Page Up", .25, "Num Lock", "Number Pad /", "Number Pad *", "Number Pad -");
+  row(2.5, 0, ["Tab", 1.5], ..."QWERTYUIOP[]", ["\\ (ANSI)", 1.5], .25, "Delete", "End", "Page Down", .25, "Number Pad 7", "Number Pad 8", "Number Pad 9", ["Number Pad +", 1, 2]);
+  row(3.5, 0, ["Caps Lock", 1.75], ..."ASDFGHJKL;'", ["Enter", 2.25], 3.5, "Number Pad 4", "Number Pad 5", "Number Pad 6");
+  row(4.5, 0, ["Left Shift", 2.25], ..."ZXCVBNM,./", ["Right Shift", 2.75], 1.25, "Up Arrow", 1.25, "Number Pad 1", "Number Pad 2", "Number Pad 3", ["Number Pad Enter", 1, 2]);
+  row(5.5, 0, ["Left Control", 1.25], ["Left Windows", 1.25], ["Left Alt", 1.25], ["Space", 6.25], ["Right Alt", 1.25], ["Right Windows", 1.25], ["Right Fn", 1.25], ["Right Control", 1.25], .25, "Left Arrow", "Down Arrow", "Right Arrow", .25, ["Number Pad 0", 2], "Number Pad .");
+}
+const SHORT = { Escape: "Esc", "Print Screen": "PrtSc", "Scroll Lock": "ScrLk", "Pause/Break": "Pause", Backspace: "Back", Insert: "Ins", "Page Up": "PgUp", "Page Down": "PgDn", Delete: "Del", "Num Lock": "Num", "Caps Lock": "Caps", "Left Shift": "Shift", "Right Shift": "Shift", "Left Control": "Ctrl", "Right Control": "Ctrl", "Left Windows": "Win", "Right Windows": "Win", "Left Alt": "Alt", "Right Alt": "Alt", "Right Fn": "Fn", "Up Arrow": "↑", "Down Arrow": "↓", "Left Arrow": "←", "Right Arrow": "→", "\\ (ANSI)": "\\", Space: "" };
+
+/** A point on the edge of a monitor `W` by `H`, `d` of the way round, clockwise from the bottom left */
+function edge(d, W, H) {
+  const at = ((d % 1) + 1) % 1 * 2 * (W + H);
+  if (at < H) return [0, H - at];
+  if (at < H + W) return [at - H, 0];
+  if (at < 2 * H + W) return [W, at - H - W];
+  return [W - (at - 2 * H - W), H];
+}
+const boxPath = (x, y, w, h, r) => `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}z`;
+const circlePath = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
+const BODY = { fill: "#15191d", stroke: "#2a3038" }, DEEP = { fill: "#0b0d10", stroke: "#3a4148" };
+const drawings = new Map();
+/** How a device looks from the front: the picture's box, what is behind its lights, and each light
+ *  ({i, name, text, size, x, y, d} with `line`: its width, when it's a stretch of a strip) */
+function drawingOf(l) {
+  const n = l.px.length, key = `${l.id} ${l.shape} ${n}`;
+  if (drawings.has(key)) return drawings.get(key);
+  const back = [], bits = [];
+  let box;
+  if (l.shape === "grid") {
+    const [rows, cols] = l.grid, U = 40, known = l.keys?.some((k) => KEYS[k]), [w, h] = known ? [22.5, 6.5] : [cols, rows];
+    box = [-20, -20, w * U + 40, h * U + 40];
+    back.push({ d: boxPath(-12, -12, w * U + 24, h * U + 24, 12), ...BODY });
+    l.px.forEach((_, i) => {
+      const name = l.keys ? l.keys[i] : `Light ${i + 1}`;
+      if (!name) return;
+      const [x, y, kw, kh] = KEYS[name] || [i % cols, Math.floor(i / cols) + (i >= cols && known ? .5 : 0), 1, 1];
+      const text = SHORT[name] ?? name.replace("Number Pad ", "").replace("Light ", "");
+      bits.push({ i, name, text, size: text.length > 3 ? 10 : 14, x: (x + kw / 2) * U, y: (y + kh / 2) * U, d: boxPath(x * U + 2, y * U + 2, kw * U - 4, kh * U - 4, 5) });
+    });
+  } else if (l.shape === "loop") {
+    const W = 800, H = 450, gap = .006;
+    box = [-60, -50, W + 120, H + 100];
+    l.px.forEach((_, i) => {
+      // a stretch of the strip, bent where it goes round a corner
+      const a = i / n + gap, b = (i + 1) / n - gap, bends = [H, H + W, 2 * H + W].map((v) => v / (2 * (W + H))).filter((v) => v > a && v < b);
+      const [x, y] = edge((a + b) / 2, W, H);
+      bits.push({ i, name: `Light ${i + 1}`, text: i + 1, size: 15, x, y, line: 40, d: "M" + [a, ...bends, b].map((d) => edge(d, W, H).map((v) => +v.toFixed(1)).join(" ")).join("L") });
+    });
+    back.push({ d: boxPath(26, 26, W - 52, H - 52, 8), ...DEEP, front: true });
+  } else if (l.shape === "ring") {
+    const R = 170, r = Math.min(26, Math.PI * R / n * .8);
+    box = [-225, -225, 450, 450];
+    back.push({ d: boxPath(-215, -215, 430, 430, 26), ...BODY }, { d: circlePath(0, 0, 136), ...DEEP });
+    for (let k = 0; k < 9; k++) {
+      const [s, c] = [Math.sin(k * Math.PI / 4.5), Math.cos(k * Math.PI / 4.5)], p = (x, y) => `${(x * c - y * s).toFixed(1)} ${(x * s + y * c).toFixed(1)}`;
+      back.push({ d: `M${p(0, -34)}C${p(46, -62)} ${p(62, -100)} ${p(40, -128)}C${p(20, -126)} ${p(-4, -80)} ${p(0, -34)}z`, fill: "#20262b", stroke: "none" });
+    }
+    back.push({ d: circlePath(0, 0, 38), ...BODY });
+    l.px.forEach((_, i) => {
+      const t = i / n * 2 * Math.PI, x = R * Math.sin(t), y = -R * Math.cos(t);
+      bits.push({ i, name: `Light ${i + 1}`, text: i + 1, size: Math.min(14, r), x, y, d: circlePath(x, y, r) });
+    });
+  } else {
+    box = [-10, 0, n * 40 + 20, Math.max(80, n * 8)];
+    const y = box[3] / 2;
+    l.px.forEach((_, i) => bits.push({ i, name: `Light ${i + 1}`, text: i + 1, size: 12, x: i * 40 + 20, y, d: boxPath(i * 40 + 2, y - 18, 36, 36, 6) }));
+  }
+  const made = { box, back, bits };
+  drawings.set(key, made);
+  return made;
+}
+const colorsIn = (text) => { const out = []; for (let i = 0; i + 6 <= (text || "").length; i += 6) out.push("#" + text.slice(i, i + 6)); return out; };
+
+/** A canvas's pen, with the canvas as sharp as the screen; null while it isn't shown */
+function penOf(cv) {
+  const k = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return null;
+  if (cv.width !== Math.round(w * k) || cv.height !== Math.round(h * k)) { cv.width = Math.round(w * k); cv.height = Math.round(h * k); }
+  const pen = cv.getContext("2d");
+  pen.setTransform(k, 0, 0, k, 0, 0);
+  pen.clearRect(0, 0, w, h);
+  return [pen, w, h];
+}
+const paths = new Map();
+const pathOf = (d) => { let p = paths.get(d); if (!p) paths.set(d, p = new Path2D(d)); return p; };
+/** Draws a device with its picture's box fitted to `[x, y, w, h]`. `colorOf(bit)`: "#rrggbb". */
+function drawDevice(pen, l, colorOf, [x, y, w, h], bare) {
+  const { box, back, bits } = drawingOf(l), k = Math.min(w / box[2], h / box[3]);
+  pen.save();
+  pen.translate(x + (w - box[2] * k) / 2, y + (h - box[3] * k) / 2);
+  pen.scale(k, k);
+  pen.translate(-box[0], -box[1]);
+  const things = (front) => { if (!bare) for (const b of back) if (!!b.front === front) { const p = pathOf(b.d); pen.fillStyle = b.fill; pen.fill(p); if (b.stroke !== "none") { pen.strokeStyle = b.stroke; pen.lineWidth = 3; pen.stroke(p); } } };
+  things(false);
+  for (const b of bits) {
+    const c = colorOf(b), dark = !c || c === "#000000", p = pathOf(b.d);
+    pen.fillStyle = pen.strokeStyle = dark ? "#20262b" : c;
+    if (l.shape !== "grid" && !dark) { // light spills around it
+      pen.globalAlpha = .28;
+      pen.lineWidth = b.line ? b.line * 2 : 26;
+      pen.stroke(p);
+      pen.globalAlpha = 1;
+    }
+    if (b.line) { pen.lineWidth = b.line; pen.stroke(p); } else pen.fill(p);
+  }
+  things(true);
+  pen.restore();
+}
+/** The whole desk in small. `colorOf(light, bit)`; `screen(pen, x, y, w, h)` draws what's on the monitor. */
+function drawDesk(cv, lights, colorOf, screen) {
+  const got = penOf(cv);
+  if (!got) return;
+  const [pen, w, h] = got, k = Math.min(w / 1560, h / 900);
+  pen.translate((w - 1560 * k) / 2 + 12 * k, (h - 900 * k) / 2);
+  pen.scale(k, k);
+  const thing = (d, { fill, stroke }) => { pen.fillStyle = fill; pen.strokeStyle = stroke; pen.lineWidth = 4; pen.fill(pathOf(d)); pen.stroke(pathOf(d)); };
+  thing(boxPath(90, 110, 310, 730, 18), { fill: "#1a2027", stroke: "#3a4148" });
+  thing(boxPath(112, 132, 266, 686, 10), DEEP);
+  thing(boxPath(905, 560, 70, 80, 4), BODY);
+  thing(boxPath(820, 628, 240, 18, 8), BODY);
+  const rings = [[125, 180, 240, 240], [135, 490, 220, 220]];
+  let monitor = false;
+  for (const l of lights) {
+    const of = (b) => colorOf(l, b);
+    if (l.shape === "loop" && !monitor) { monitor = true; drawDevice(pen, l, of, [470, 50, 940, 562]); }
+    else if (l.shape === "grid") drawDevice(pen, l, of, [545, 650, 790, 236]);
+    else if (l.shape === "ring" && rings.length) drawDevice(pen, l, of, rings.shift(), true);
+  }
+  if (!monitor) thing(boxPath(528, 98, 824, 474, 12), BODY);
+  if (screen) screen(pen, 562, 121, 756, 420);
+}
+
+// ---- the effects' moving pictures: the ones the show editor has, and the PC's own, drawn the same way
+let films = null;
+const filmsReady = Promise.all([api("effects/previews"), api("pc/previews")]).then(([shows, ours]) => {
+  films = {};
+  for (const [k, v] of [...Object.entries(shows).map(([k, v]) => ["show:" + k, v]), ...Object.entries(ours)]) films[k] = { fps: v.fps, frames: v.frames.map(colorsIn) };
+}, () => { /* no pictures: the names still work */ });
+const filmAt = (name, t) => { const f = films?.[name]; return f?.frames.length ? f.frames[Math.floor(t * f.fps) % f.frames.length] : null; };
+function drawBulbs(cv, colors) {
+  const got = penOf(cv);
+  if (!got || !colors) return;
+  const [pen, w, h] = got, step = w / colors.length, r = Math.max(1.2, Math.min(step * .36, h * .3));
+  colors.forEach((c, i) => {
+    const lit = Math.max(...rgbOf(c)), x = step * (i + .5), dot = (size) => { pen.beginPath(); pen.arc(x, h / 2, size, 0, 7); pen.fill(); };
+    if (lit > 24) { pen.globalAlpha = .22 * lit / 255; pen.fillStyle = c; dot(r * 2.3); pen.globalAlpha = 1; }
+    pen.fillStyle = lit > 6 ? c : "#262a36";
+    dot(r);
+  });
+}
+const painters = new WeakMap();
+/** Every canvas on the page that moves: `draw(canvas, seconds)`, 15 times a second while it can be seen */
+const moving = (cv, draw) => { cv.setAttribute("data-moves", ""); painters.set(cv, draw); return cv; };
+const film = (name) => moving(html("canvas", { ariaHidden: "true" }), (cv, t) => drawBulbs(cv, filmAt(name, t)));
+function drawMoving() {
+  const t = performance.now() / 1000;
+  document.querySelectorAll("canvas[data-moves]").forEach((cv) => {
+    const at = cv.getBoundingClientRect();
+    if (at.bottom > 0 && at.top < innerHeight) painters.get(cv)?.(cv, t);
+  });
+}
+(function tick() {
+  if (!document.hidden) drawMoving();
+  setTimeout(() => requestAnimationFrame(tick), 60);
+})();
+/** An effect to pick: its moving picture with its name under it, like the show editor's */
+const fxCard = (key, name, filmName, on, pick, title) => put(html("button", { type: "button", className: "fx-card", title: title || name, onclick: pick }, film(filmName), html("span", { textContent: name })), key, { "aria-pressed": on });
+
+const LOOKS = [["pulse", "Pulse", "Swells with the bass"], ["spread", "Spread", "Grows outward when it's loud"], ["bars", "Pitch bars", "Low notes to high notes"], ["wave", "Wave", "Each hit rolls along"], ["chase", "Chase", "A spot runs round, faster when loud"],
+  ["beats", "Beat colors", "A new color on every beat"], ["ripple", "Ripple", "Rings spread out on each beat"], ["sparkle", "Sparkle", "Hits throw sparks"], ["meter", "Level meter", "Fills up, green to red"], ["swirl", "Swirl", "Colors spin faster when it's loud"]];
+const OWN_COLORS = ["beats", "swirl", "meter"]; // looks that have colors of their own
+
+/** Asks for a name in the program's own look; null when it's called off */
+function askName(title, value = "") {
+  return new Promise((done) => {
+    const input = html("input", { type: "text", value, maxLength: 60, required: true, ariaLabel: "Name" });
+    const box = html("dialog", { ariaLabel: title }, html("form", { method: "dialog" }, html("h3", { textContent: title }), html("label", {}, "Name", input),
+      html("div", { className: "dlg-actions" }, html("button", { type: "button", className: "btn", textContent: "Cancel", onclick: () => box.close() }), html("button", { className: "btn primary", value: "ok", textContent: "Save" }))));
+    box.onclose = () => { const name = input.value.trim(); box.remove(); done(box.returnValue === "ok" && name ? name : null); };
+    document.body.append(box);
+    box.showModal();
+    input.select();
+  });
 }

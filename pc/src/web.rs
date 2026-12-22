@@ -19,6 +19,7 @@ const SETUP_PAGE: &str = include_str!("../ui/setup.html");
 const DEVICES_PAGE: &str = include_str!("../ui/devices.html");
 const FIND_PAGE: &str = include_str!("../ui/find.html");
 const PC_LIGHTS: &str = include_str!("../ui/lights.js");
+const PC_STYLE: &str = include_str!("../ui/pc.css");
 const PC_HOOK: &str = include_str!("../ui/hook.js");
 
 pub struct Reply {
@@ -549,6 +550,7 @@ pub fn handle(app: &Arc<App>, method: &str, url: &str, body: &[u8]) -> Reply {
         ["devices"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: DEVICES_PAGE.into() },
         ["find"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: FIND_PAGE.into() },
         ["pc-lights.js"] if method == "GET" => Reply { status: 200, kind: kind_of("x.js"), body: PC_LIGHTS.into() },
+        ["pc.css"] if method == "GET" => Reply { status: 200, kind: kind_of("x.css"), body: PC_STYLE.into() },
         ["pc-hook.js"] if method == "GET" => Reply { status: 200, kind: kind_of("x.js"), body: PC_HOOK.into() },
         _ if method == "GET" => {
             let name = if parts.is_empty() { "index.html".to_string() } else { parts.join("/") };

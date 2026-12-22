@@ -43,7 +43,9 @@ impl Store {
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(e),
         };
-        saved.into_iter().flatten().for_each(|(k, v)| data[k] = v);
+        // something of the wrong kind (a file edited by hand) would stop the program later
+        let fits = |usual: &Value, v: &Value| usual.is_null() || std::mem::discriminant(usual) == std::mem::discriminant(v);
+        saved.into_iter().flatten().for_each(|(k, v)| if fits(&data[&k], &v) { data[k] = v });
         Ok(Store { dir, data })
     }
 
@@ -72,6 +74,11 @@ mod tests {
         s.data["settings"]["server"] = json!("http://homeserver:8081");
         s.save().unwrap();
         assert_eq!(Store::open(dir.clone()).unwrap().data["settings"]["server"], "http://homeserver:8081");
+        let right = std::mem::replace(&mut s.data["settings"], json!("x"));
+        s.save().unwrap();
+        assert_eq!(Store::open(dir.clone()).unwrap().data["settings"], json!({}));
+        s.data["settings"] = right;
+        s.save().unwrap();
         s.save().unwrap();
         std::fs::write(dir.join("data.json"), [b'{', 0xff]).unwrap();
         assert_eq!(Store::open(dir.clone()).unwrap().data["settings"]["server"], "http://homeserver:8081");

@@ -357,11 +357,11 @@ pub fn power(v: &Value) -> f32 {
 
 impl Live {
     /// Seconds since these lights started moving
-    fn clock(&mut self) -> f32 {
+    fn clock(&mut self) -> f64 {
         let now = Instant::now();
         let start = *self.start.get_or_insert(now);
         self.dt = self.last.replace(now).map_or(0.0, |t| now.duration_since(t).as_secs_f32()).min(0.5);
-        (now - start).as_secs_f32()
+        (now - start).as_secs_f64()
     }
 
     fn play(&mut self, key: &str, made_from: Value, make: impl FnOnce() -> Result<Play, String>) -> Option<Colors> {
@@ -382,7 +382,7 @@ impl Live {
         for l in all {
             let v = &idle[&l.id];
             let fx = &v["fx"];
-            let (speed, k) = (fx["speed"].as_f64().unwrap_or(1.0) as f32, power(v));
+            let (speed, k) = (fx["speed"].as_f64().unwrap_or(1.0), power(v));
             let px = match (across.as_ref().and_then(|a| a.get(&l.id)), fx["kind"].as_str()) {
                 (Some(px), _) => dimmed(px.clone(), k),
                 (_, Some("show")) => {
@@ -390,7 +390,7 @@ impl Live {
                     made.and_then(|mut m| m.remove(&l.id)).map_or_else(|| still(l), |px| dimmed(px, k))
                 }
                 (_, Some("busy")) => dimmed(vec![load_color(self.cpu()); lights::bulbs(l)], k),
-                (_, Some(kind)) => moved(l, kind, t * if fx["back"] == true { -speed } else { speed }, &still(l)),
+                (_, Some(kind)) => moved(l, kind, ((t * speed) % 3600.0) as f32 * if fx["back"] == true { -1.0 } else { 1.0 }, &still(l)),
                 _ => still(l),
             };
             out.insert(l.id.clone(), px);

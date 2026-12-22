@@ -80,6 +80,9 @@ fn wear(store: &mut Store, id: &str) -> Option<String> {
         for k in WIRING.iter().filter(|k| !store.data["idle"][light][**k].is_null()) {
             dress[*k] = store.data["idle"][light][*k].clone();
         }
+        if dress["px"].is_null() && store.data["idle"][light]["px"].is_array() {
+            dress["px"] = store.data["idle"][light]["px"].clone(); // hidden, not lost: Devices can bring it back
+        }
         if !store.data["idle"].is_object() {
             store.data["idle"] = json!({});
         }
@@ -120,6 +123,10 @@ mod tests {
         assert_eq!(wear(&mut s, &id).as_deref(), Some("music"));
         assert_eq!(s.data["idle"], json!({"a": {"color": "#ff0000", "turn": 3, "fx": {"kind": "flow"}}, "b": {"color": "#0000ff"}}));
         assert_eq!(wear(&mut s, "nope"), None);
+        s.data["idle"]["a"]["px"] = json!(["#123456"]); // a design made after the look was saved
+        s.data["idle"]["a"]["painted"] = json!(true);
+        wear(&mut s, &id);
+        assert_eq!((&s.data["idle"]["a"]["px"], &s.data["idle"]["a"]["painted"]), (&json!(["#123456"]), &Value::Null));
 
         assert!(put(&mut s, &json!({"kind": "palettes", "name": "Sea", "colors": ["#0000ff", "#00ffff"]})).is_ok());
         for bad in [json!({"kind": "palettes", "name": "x", "colors": ["blue"]}), json!({"kind": "palettes", "name": " ", "colors": ["#0000ff"]}),

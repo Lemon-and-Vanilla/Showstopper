@@ -4,7 +4,7 @@
   if (window.__showstopperPc) return;
   window.__showstopperPc = true;
   const PC = "http://127.0.0.1:8377";
-  const local = location.origin === PC;
+  const local = location.hostname === "127.0.0.1";
 
   // ask before a show takes over from immersive mode or music lights
   if (local) {
@@ -42,11 +42,11 @@
     return b;
   };
   const CSS = `
-    .pc-switch { display: flex; gap: 2px; padding: 3px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 10px; flex: none }
+    .pc-switch { display: flex; gap: 2px; padding: 3px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: var(--r2); flex: none }
     .pc-switch button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 34px; min-width: 0;
-      border: 0; border-radius: 7px; background: none; color: var(--ink2); font: inherit; cursor: pointer }
+      border: 0; border-radius: var(--r); background: none; color: var(--ink2); font: inherit; cursor: pointer }
     .pc-switch button:hover { background: var(--hover); color: var(--ink) }
-    .pc-switch button[aria-current] { background: #8ab4ff; color: #0b0d10; font-weight: 600 }
+    .pc-switch button[aria-current] { background: var(--accent); color: var(--on-accent); font-weight: 600 }
     .rail .pc-switch { flex-direction: column; margin-inline: -4px; padding: 2px }
     .rail .pc-switch button { flex-direction: column; gap: 0; height: 40px; flex: none; font-size: 9px }`;
 

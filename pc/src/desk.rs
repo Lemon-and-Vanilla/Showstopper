@@ -48,7 +48,7 @@ pub fn shapes() -> Vec<Value> {
         rounded("foot", [820.0, 628.0, 1060.0, 646.0], 8.0, BODY, LINE),
         rounded("monitor", [528.0, 98.0, 1352.0, 572.0], 12.0, BODY, LINE),
         rounded("screen", [540.0, 110.0, 1340.0, 560.0], 4.0, DEEP, FAINT),
-        rounded("keyboard", [555.0, 668.0, 1325.0, 886.0], 14.0, BODY, LINE),
+        rounded("keyboard", [580.0, 662.0, 1301.0, 892.0], 14.0, BODY, LINE),
         rounded("mouse", [1392.0, 706.0, 1468.0, 836.0], 36.0, BODY, LINE),
         rounded("wheel", [1425.0, 726.0, 1435.0, 756.0], 4.0, DEEP, FAINT),
     ];
@@ -65,10 +65,10 @@ fn spot(l: &PcLight, there: &[Value]) -> Option<Vec<[f64; 2]>> {
     let ring = |x: f64, y: f64, r: f64| vec![[x - r, y - r], [x + r, y + r]];
     let line = |y: f64| vec![[500.0, y], [1380.0, y]];
     let places = match l.shape() {
-        Shape::Grid(..) => vec![vec![[583.0, 692.0], [1297.0, 692.0], [583.0, 862.0], [1297.0, 862.0]]],
+        Shape::Grid(..) => vec![vec![[611.0, 693.0], [1271.0, 693.0], [611.0, 861.0], [1271.0, 861.0]]],
         Shape::Loop => vec![vec![[500.0, 70.0], [1380.0, 70.0], [500.0, 600.0], [1380.0, 600.0]]],
         Shape::Ring => vec![ring(245.0, 300.0, 84.0), ring(245.0, 614.0, 74.0), ring(1500.0, 180.0, 64.0), ring(1500.0, 360.0, 64.0), ring(1500.0, 540.0, 64.0)],
-        Shape::Strip => vec![line(30.0), line(652.0), line(894.0)],
+        Shape::Strip => vec![line(30.0), line(652.0), line(10.0)],
     };
     places.into_iter().find(|p| !there.iter().any(|f| f["handles"][0] == json!(p[0])))
 }
@@ -99,10 +99,13 @@ pub fn fixture(store: &Store, l: &PcLight, slot: usize) -> Value {
 pub fn refit(l: &PcLight, layout: &mut Value) {
     for f in layout["fixtures"].as_array_mut().into_iter().flatten().filter(|f| f["deviceId"] == l.id.as_str()) {
         let had = f["count"].as_u64().unwrap_or(0) as usize; // read with the bulbs it had
+        if had == lights::bulbs(l) {
+            continue; // the owner may have bent it by hand on the Sets screen
+        }
         let place = lights::handles(&PcLight { leds: had, ..l.clone() }, f);
         if !lights::put(l, f, &place) {
-            let slot = 0;
-            *f = lights::fixture(l, slot);
+            f["count"] = json!(lights::bulbs(l)); // too bent to read: only its number of bulbs changes
+            f.as_object_mut().map(|m| m.shift_remove("segCounts"));
         }
     }
 }
@@ -123,8 +126,12 @@ pub fn show(store: &mut Store, draw: bool, all: &[PcLight]) {
     store.data[from] = before;
     // lights that were shown but aren't on this one get a place on it; one the owner took off stays off
     let has: Vec<String> = next["fixtures"].as_array().into_iter().flatten().filter_map(|f| Some(f["deviceId"].as_str()?.to_string())).collect();
-    let placed: Map<String, Value> = store.data["placed"].as_object().cloned().unwrap_or_default();
-    store.data["placed"] = Value::Object(placed.into_iter().filter(|(id, _)| has.contains(id) || !on_it.contains(id)).collect());
+    let was: Map<String, Value> = store.data["placed"].as_object().cloned().unwrap_or_default();
+    let mut placed = store.data[format!("{to}_placed")].as_object().cloned()
+        .unwrap_or_else(|| was.clone().into_iter().filter(|(id, _)| !on_it.contains(id)).collect());
+    has.into_iter().for_each(|id| { placed.insert(id, json!(true)); });
+    store.data[format!("{from}_placed")] = Value::Object(was);
+    store.data["placed"] = Value::Object(placed);
     all.iter().for_each(|l| refit(l, &mut next));
     store.data["layout"] = next;
     store.data["desk"] = json!(if draw { "drawn" } else { "photo" });
@@ -185,6 +192,23 @@ mod tests {
         assert_eq!(store.data["layout"], desk);
         show(&mut store, false, &fewer);
         assert_eq!((&store.data["layout"]["fixtures"][1]["count"], &store.data["layout"]["fixtures"][1]["handles"]), (&json!(6), &photo["fixtures"][1]["handles"]));
+
+        // a light taken off the drawing stays off it, and one that isn't found meanwhile is on the photo only once
+        show(&mut store, true, &[]);
+        store.data["layout"]["fixtures"].as_array_mut().unwrap().retain(|f| f["id"] != "fan2");
+        let on_it = |s: &Store| s.data["layout"]["fixtures"].as_array().unwrap().iter().map(|f| f["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        show(&mut store, false, &[]);
+        crate::web::place_new(&mut store, &all);
+        assert_eq!(on_it(&store), ["pc-keyboard", "fan", "fan2", "back"]);
+        show(&mut store, true, &all);
+        assert_eq!(on_it(&store), ["pc-keyboard", "fan", "back"]);
+
+        // one bent by hand is left alone
+        store.data["layout"]["fixtures"][1]["points"] = json!([[0, 0], [90, 10], [50, 70]]);
+        let bent = store.data["layout"]["fixtures"][1].clone();
+        let mut layout = store.data["layout"].clone();
+        refit(&all[1], &mut layout);
+        assert_eq!(layout["fixtures"][1], bent);
         std::fs::remove_dir_all(dir).ok();
     }
 }

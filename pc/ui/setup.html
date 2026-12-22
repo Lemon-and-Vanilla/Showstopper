@@ -5,63 +5,43 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My setup · Showstopper</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/pc.css">
 <script src="/pc-hook.js"></script>
 <script src="/pc-lights.js"></script>
 <style>
-  main { display: flex; min-width: 0; min-height: 0; overflow: auto; line-height: 1.5; }
-  .stage { flex: 1 1 30rem; min-width: 0; padding: 20px 24px; }
-  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
-  .top h1 { margin: 0 auto 0 0; }
-  main button, .file { font: inherit; background: var(--field); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; min-height: 36px; padding: 0 14px; cursor: pointer; display: inline-flex; align-items: center; }
-  main button:hover, .file:hover { background: var(--hover); }
-  main button[aria-pressed=true] { background: #8ab4ff; color: #0b0d10; font-weight: 600; }
-  main button:focus-visible, .file:focus-within, svg [tabindex]:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
-  .file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-  .photo { position: relative; overflow: hidden; aspect-ratio: 16 / 9; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; user-select: none; }
+  .photo { position: relative; overflow: hidden; aspect-ratio: 16 / 9; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r2); user-select: none; }
   .photo > * { position: absolute; inset: 0; width: 100%; height: 100%; }
   .photo img { object-fit: contain; filter: saturate(.3) brightness(.62); }
-  .photo canvas { mix-blend-mode: screen; pointer-events: none; }
+  .photo canvas { pointer-events: none; } #glow { mix-blend-mode: screen; }
   .hit { fill: transparent; stroke: transparent; cursor: pointer; }
   .hit:hover, .hit.on, .moving .hit { stroke: #fff; stroke-opacity: .75; }
   .hit.wide { fill: none; stroke-width: 26; stroke-linejoin: round; stroke-linecap: round; pointer-events: stroke; }
   .hit.wide:hover, .hit.wide.on, .moving .hit.wide { stroke-opacity: .22; }
   .moving .hit { cursor: move; touch-action: none; }
-  .dot { fill: #8ab4ff; stroke: #0b0d10; stroke-width: 2; cursor: grab; touch-action: none; }
-  .panel { flex: 0 0 280px; border-left: 1px solid var(--line); background: var(--panel); padding: 20px; }
-  .panel h2 { margin: 0 0 12px; font-size: 1.1rem; }
-  .panel label { display: block; margin: 16px 0 6px; }
-  .panel input[type=range] { width: 100%; }
-  .panel input[type=number] { width: 6rem; font: inherit; background: var(--field); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
-  .colors { display: flex; flex-wrap: wrap; gap: 8px; }
-  .colors button { width: 36px; min-height: 36px; padding: 0; border-radius: 50%; }
-  .colors input { width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
-  .note { color: var(--ink2); }
-  @media (max-width: 900px) { main { flex-direction: column; } .panel { flex: none; border-left: 0; border-top: 1px solid var(--line); } .stage { flex: none; } }
+  .dot { fill: #fff; stroke: #0b0d10; stroke-width: 2; cursor: grab; touch-action: none; }
+  svg [tabindex]:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+  .file { position: relative; } .file input { position: absolute; opacity: 0; width: 1px; height: 1px; } .file:focus-within { box-shadow: var(--focus-ring); }
 </style>
 </head>
 <body>
-<div class="app">
+<div class="app has-insp">
 <aside class="side" id="side"><div class="brand"><span class="logo"></span><span>Showstopper</span></div></aside>
-<main>
-<section class="stage">
-  <div class="top">
-    <h1>My setup</h1>
-    <button id="move" aria-pressed="false">Move lights</button>
-    <label class="file"><span id="photoText">Add a photo</span><input id="photo" type="file" accept="image/*"></label>
-  </div>
-  <div class="photo"><img id="picture" alt="" hidden><canvas id="glow" width="800" height="450"></canvas>
+<main class="main-col"><div class="pc-page">
+  <div class="page-h"><div><h1>My setup</h1><p>Your desk, with every light as it is right now.</p></div>
+  <div class="page-actions"><span id="which"></span><button class="btn" id="move" aria-pressed="false">Move lights</button>
+    <label class="btn file"><span id="photoText">Add a photo</span><input id="photo" type="file" accept="image/*"></label></div></div>
+  <div class="photo"><img id="picture" alt="" hidden><svg id="desk" viewBox="0 0 1600 900" aria-hidden="true"></svg><canvas id="glow" width="800" height="450"></canvas><canvas id="lit"></canvas>
     <svg id="svg" viewBox="0 0 1600 900" role="group" aria-label="Your setup"></svg></div>
-  <p class="note" id="hint" role="status"></p>
-</section>
-<section class="panel" id="panel" aria-label="The light you picked"></section>
-</main>
+  <p class="note" id="hint" role="status" style="margin-top:10px"></p>
+</div></main>
+<aside class="insp" id="panel" aria-label="The light you picked"></aside>
 </div>
 <script>
 const svg = $("#svg"), glow = $("#glow"), pen = glow.getContext("2d");
 const say = (words) => { $("#hint").textContent = words; };
 const fail = (e) => say(e.message);
 
-let lights = [], states = {}, settings = {}, picked = null, moving = false, photo = null;
+let lights = [], states = {}, settings = {}, picked = null, arranging = false, photo = null, drawn = false, devices = [];
 
 const corners = (l) => l.shape === "grid" ? [0, 1, 3, 2].map((i) => l.handles[i]) : l.shape === "loop" ? [2, 0, 1, 3, 2].map((i) => l.handles[i]) : l.handles;
 function outline(l) {
@@ -80,7 +60,7 @@ function gap(l) {
 const draw = () => keepFocus(svg, redraw);
 function redraw() {
   svg.replaceChildren();
-  svg.classList.toggle("moving", moving);
+  svg.classList.toggle("moving", arranging);
   for (const l of lights) {
     const hit = outline(l);
     hit.setAttribute("tabindex", 0);
@@ -91,7 +71,7 @@ function redraw() {
     hit.append(el("title", {}, l.name));
     hit.onclick = () => pick(l.id);
     svg.append(hit);
-    if (!moving) { hit.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(l.id); } }; continue; }
+    if (!arranging) { hit.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(l.id); } }; continue; }
     draggable(hit, l, () => true);
     if (picked === l.id) l.handles.forEach(([cx, cy], i) => {
       const dot = el("circle", { cx, cy, r: 11, class: "dot", tabindex: 0, role: "button", "data-key": `${l.id} ${i}`, "aria-label": `Corner ${i + 1} of ${l.name}` });
@@ -150,6 +130,7 @@ function paint() {
   pen.globalCompositeOperation = "lighter";
   // the backlight first: what is trimmed off its glow must not take another light's with it
   for (const l of [...lights].sort((a, b) => (b.shape === "loop") - (a.shape === "loop"))) {
+    if (drawn && l.shape !== "loop") continue; // drawn sharp below, with a glow of its own
     const px = frame[l.id] || "", wall = l.shape === "strip" || l.shape === "loop";
     const r = wall ? Math.max(gap(l) * .75, 28) + 55 : Math.max(gap(l) * 1.5, 7);
     pen.save();
@@ -179,52 +160,64 @@ function paint() {
     }
     pen.restore();
   }
+  light();
+}
+/** On the drawn desk every light is also drawn sharp, the way Devices draws it, where it was put */
+function light() {
+  const got = penOf($("#lit"));
+  if (!got || !drawn) return;
+  const [p, w] = got;
+  p.scale(w / 1600, w / 1600);
+  for (const l of lights) {
+    const d = devices.find((x) => x.id === l.light), h = l.handles, px = frame[l.light] || frame[l.id] || "";
+    if (!d) continue;
+    // two spots in the device's own picture, and where they are on the desk
+    const bits = drawingOf(d).bits, [from, to, a, b] = l.shape === "grid" ? [[20, 20], d.keys ? [880, 240] : [d.grid[1] * 40 - 20, d.grid[0] * 40 - 20], h[0], h[3]] : l.shape === "loop" ? [[0, 0], [800, 450], h[0], h[3]] : l.shape === "ring" ? [[-170, -170], [170, 170], h[0], h[1]] : [[20, bits[0].y], [d.px.length * 40 - 20, bits[0].y], h[0], h[1]];
+    const level = l.shape === "ring" || l.shape === "strip" ? l.shape === "ring" || Math.abs(a[1] - b[1]) < 3 : [h[1], h[2]].every((c, i) => Math.abs(c[0] - (i ? a : b)[0]) < 3 && Math.abs(c[1] - (i ? b : a)[1]) < 3);
+    if (!level) { // tilted: plain dots
+      l.bulbs.forEach(([x, y], i) => { p.fillStyle = "#" + (px.slice(i * 6, i * 6 + 6) || "20262b"); p.beginPath(); p.arc(x, y, Math.min(9, gap(l) * .4), 0, 7); p.fill(); });
+      continue;
+    }
+    const kx = (b[0] - a[0]) / (to[0] - from[0] || 1), ky = to[1] === from[1] ? kx : (b[1] - a[1]) / (to[1] - from[1]);
+    p.save();
+    p.transform(kx, 0, 0, ky, a[0] - from[0] * kx, a[1] - from[1] * ky);
+    drawDevice(p, d, (q) => "#" + (px.slice(q.i * 6, q.i * 6 + 6) || "000000"), drawingOf(d).box, true);
+    p.restore();
+  }
 }
 
 function pick(id) { picked = id; draw(); panel(); }
-const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 const panel = () => keepFocus($("#panel"), fill);
 function fill() {
   const l = lights.find((x) => x.id === picked), box = $("#panel");
   const ids = l ? [l.light] : lights.map((x) => x.light), st = states[ids[0]];
-  if (!st) return box.replaceChildren(html("p", { className: "note", textContent: "No lights found yet. Is OpenRGB running?" }));
+  if (!st) return box.replaceChildren(section("", html("p", { className: "note", textContent: "No lights found yet. Is OpenRGB running?" })));
   const set = (cmd) => api("control", { ids, ...cmd }).then((s) => { Object.assign(states, s); panel(); }, fail);
-  const on = ids.some((i) => states[i]?.on);
-  const color = html("input", { type: "color", value: hex(st.color), title: "Any color" });
-  color.setAttribute("aria-label", "Any color");
-  color.onchange = () => set({ color: [1, 3, 5].map((i) => parseInt(color.value.slice(i, i + 2), 16)) });
-  const bright = html("input", { type: "range", min: 1, max: 100, value: st.brightness, id: "bright" });
-  bright.onchange = () => set({ brightness: +bright.value });
-  const power = html("button", { textContent: on ? "Turn off" : "Turn on", onclick: () => set({ on: !on }) });
-  const swatches = SWATCHES.map(([name, value]) => {
-    const b = html("button", { title: name, onclick: () => set({ color: [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16)) }) });
-    b.style.background = value;
-    b.setAttribute("aria-label", name);
-    return b;
-  });
-  const extra = [];
-  if (l) extra.push(html("p", {}, html("a", { href: "/devices#" + l.light, textContent: "Edit its lights one by one" })));
+  const on = ids.some((i) => states[i]?.on), extra = [];
   const header = l && settings.headers?.find((h) => h.id === l.light);
   if (header) {
-    const n = html("input", { type: "number", id: "leds", min: 0, max: header.max, value: header.leds });
+    const n = put(html("input", { type: "number", min: 0, max: header.max, value: header.leds, ariaLabel: "Number of lights on it" }), "leds");
     n.onchange = () => n.value !== "" && api("pc/settings", { light: l.light, leds: +n.value }).then(load, fail);
-    extra.push(html("label", { htmlFor: "leds", textContent: "Number of lights on it" }), n);
+    extra.push(section("Number of lights on it", n));
   }
   const busy = { screen: "Immersive mode is on", music: "Music lights are on" }[settings.mode] || (settings.playing && "A show is playing");
-  if (busy) extra.push(html("p", { className: "note" }, `${busy}. The color you pick here shows when it's off. `, html("a", { href: "/pc", textContent: "Modes" })));
-  if (st.online === false) extra.push(html("p", { className: "note", textContent: "This light isn't answering." }));
-  [power, color, bright, ...swatches].forEach((b, i) => b.setAttribute("data-key", `control ${i}`));
-  box.replaceChildren(html("h2", { textContent: l ? l.name : "All lights" }), power,
-    html("label", { textContent: "Color" }), html("div", { className: "colors" }, ...swatches, color),
-    html("label", { htmlFor: "bright", textContent: "Brightness" }), bright, ...extra,
-    ...(l ? [html("p", {}, html("button", { textContent: "All lights", onclick: () => pick(null) }))] : []));
+  if (busy) extra.push(section("", html("p", { className: "note" }, `${busy}. The color you pick here shows when it's off. `, html("a", { href: "/pc", textContent: "Modes" }))));
+  if (st.online === false) extra.push(section("", html("p", { className: "note", textContent: "This light isn't answering." })));
+  box.replaceChildren(html("div", { className: "insp-h" }, html("div", {}, html("div", { className: "eyebrow", textContent: l ? "Light" : "Everything" }), html("h2", { className: "insp-title", textContent: l ? l.name : "All lights" })), button("power", on ? "Turn off" : "Turn on", () => set({ on: !on }), {}, "btn")),
+    section("Color", swatches("color", hexOf(st.color), (c) => set({ color: rgbOf(c) }))),
+    section("", slider("bright", "Brightness", [1, 100, 1], st.brightness, (v) => `${v}%`, (v) => set({ brightness: v }))),
+    ...(l ? [section("", html("div", { className: "btns" }, button("edit", "Design it on Devices", () => { location.href = "/devices#" + encodeURIComponent(l.light); }, {}, "btn"), button("all", "All lights", () => pick(null), {}, "btn")))] : []), ...extra);
+}
+/** The desk's own shapes: the same ones the Shows and Lights tabs draw */
+function drawDeskShapes(shapes) {
+  $("#desk").replaceChildren(...(drawn ? shapes : []).filter((s) => s.type === "poly").map((s) => el(s.closed ? "polygon" : "polyline", { points: s.points.map((p) => p.join()).join(" "), fill: s.closed && s.fill || "none", stroke: s.stroke || "none", "stroke-width": s.width || 2 })));
 }
 
 function hint() {
-  say(moving ? "Drag a light to move it. Click one to get blue dots, then drag the dots to fit it. Arrow keys work too."
+  say(arranging ? "Drag a light to move it. Click one to get white dots, then drag the dots to fit it. Arrow keys work too."
     : lights.length ? "Click a light to change it." : "");
 }
-$("#move").onclick = () => { moving = !moving; $("#move").setAttribute("aria-pressed", moving); $("#move").textContent = moving ? "Done moving" : "Move lights"; draw(); hint(); };
+$("#move").onclick = () => { arranging = !arranging; $("#move").setAttribute("aria-pressed", arranging); $("#move").textContent = arranging ? "Done moving" : "Move lights"; draw(); hint(); };
 $("#photo").onchange = async (e) => {
   const file = e.target.files[0];
   e.target.value = "";
@@ -233,17 +226,21 @@ $("#photo").onchange = async (e) => {
     const pic = await createImageBitmap(file), k = Math.min(1, 1920 / pic.width, 1920 / pic.height);
     const c = Object.assign(document.createElement("canvas"), { width: Math.round(pic.width * k), height: Math.round(pic.height * k) });
     c.getContext("2d").drawImage(pic, 0, 0, c.width, c.height);
+    if (drawn) await api("pc/desk", { drawn: false }); // the drawing stays as it is, one click away
     await api("layout/background", { data: c.toDataURL("image/jpeg", .88), view: "front" });
     await load();
   } catch (err) { say(err.name === "InvalidStateError" ? "That picture can't be read. Try a JPG or PNG." : err.message); }
 };
 
 async function load() {
-  const [s, st, se] = await Promise.all([api("pc/setup"), api("states"), api("pc/settings")]);
-  ({ photo, lights } = s); states = st; settings = se;
+  const [s, st, se, d] = await Promise.all([api("pc/setup"), api("states"), api("pc/settings"), api("pc/devices")]);
+  ({ photo, lights, drawn } = s); states = st; settings = se; devices = d.lights;
+  drawDeskShapes(s.shapes || []);
+  $("#which").replaceChildren(seg("which", "Show my desk as", [["drawing", "Drawing"], ["photo", "Photo"]], drawn ? "drawing" : "photo", (v) => api("pc/desk", { drawn: v === "drawing" }).then(load, fail), false));
   $("#picture").hidden = !photo;
   if (photo) $("#picture").src = photo;
   $("#photoText").textContent = photo ? "Change photo" : "Add a photo";
+  $("#photoText").parentElement.hidden = drawn;
   if (!lights.some((l) => l.id === picked)) picked = null;
   draw(); panel(); hint();
 }
