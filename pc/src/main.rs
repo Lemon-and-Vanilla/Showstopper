@@ -3,9 +3,9 @@
 
 use showstopper_pc::player::{lock, App};
 use showstopper_pc::store::Store;
-use showstopper_pc::{govee, house, web};
+use showstopper_pc::{desk, govee, house, looks, web};
 use std::sync::{Arc, Mutex};
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
@@ -23,16 +23,33 @@ fn open(handle: &AppHandle, path: &str) {
     }
 }
 
+/// The menu by the clock: the pages, and the looks saved for the whole desk
+fn menu(h: &AppHandle, app: &App) -> tauri::Result<Menu<tauri::Wry>> {
+    let item = |id: &str, text: &str| MenuItem::with_id(h, id, text, true, None::<&str>);
+    let menu = Menu::with_items(h, &[&item("open", "Gaming")?, &item("house", "House")?])?;
+    let saved = looks::names(&lock(&app.store));
+    if !saved.is_empty() {
+        let sub = Submenu::new(h, "Looks", true)?;
+        for (id, name) in saved {
+            sub.append(&item(&format!("look:{id}"), &name.replace('&', "&&"))?)?;
+        }
+        menu.append(&sub)?;
+    }
+    menu.append(&item("quit", "Quit")?)?;
+    Ok(menu)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let Some(appdata) = std::env::var_os("APPDATA") else { return };
     let Ok(store) = Store::open(std::path::PathBuf::from(appdata).join("Showstopper")) else { return };
-    let app = Arc::new(App { store: Mutex::new(store), state: Default::default(), show_window: Default::default() });
+    let app = Arc::new(App { store: Mutex::new(store), state: Default::default(), show_window: Default::default(), menu: Default::default() });
     if web::serve(app.clone(), web::PORT).is_err() {
         // already running: have that one show its window
         let _ = ureq::post(&format!("http://127.0.0.1:{}/api/pc/show", web::PORT)).call();
         return;
     }
+    desk::begin(&mut lock(&app.store)); // only by the one that runs, before any light is found
     app.clone().run();
     govee::run(app.clone());
     house::run(app.clone());
@@ -51,21 +68,25 @@ fn main() {
                 let h = handle.clone();
                 let _ = handle.run_on_main_thread(move || open(&h, "/setup"));
             }));
-            let item = |id: &str, text: &str| MenuItem::with_id(t, id, text, true, None::<&str>);
-            let menu = Menu::with_items(t, &[&item("open", "Gaming")?, &item("house", "House")?, &item("quit", "Quit")?])?;
-            TrayIconBuilder::new()
+            let first = menu(t.handle(), &app)?;
+            let picked = app.clone();
+            let tray = TrayIconBuilder::new()
                 .icon(t.default_window_icon().cloned().expect("icon"))
                 .tooltip("Showstopper")
-                .menu(&menu)
+                .menu(&first)
                 .show_menu_on_left_click(false)
-                .on_menu_event(|h, e| match e.id().as_ref() {
+                .on_menu_event(move |h, e| match e.id().as_ref() {
                     "open" => open(h, "/setup"),
                     "house" => open(h, "/pc/house"),
                     "quit" => {
                         govee::stop();
                         h.exit(0);
                     }
-                    _ => {}
+                    id => {
+                        if let Some(look) = id.strip_prefix("look:") {
+                            looks::use_look(&picked, look);
+                        }
+                    }
                 })
                 .on_tray_icon_event(|tray, e| {
                     if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
@@ -73,6 +94,15 @@ fn main() {
                     }
                 })
                 .build(t)?;
+            let (h, a) = (t.handle().clone(), Arc::downgrade(&app));
+            let _ = app.menu.set(Box::new(move || {
+                let (tray, h2, a) = (tray.clone(), h.clone(), a.clone());
+                let _ = h.run_on_main_thread(move || {
+                    if let Some(m) = a.upgrade().and_then(|a| menu(&h2, &a).ok()) {
+                        let _ = tray.set_menu(Some(m));
+                    }
+                });
+            }));
             if !hidden {
                 open(t.handle(), "/setup");
             }

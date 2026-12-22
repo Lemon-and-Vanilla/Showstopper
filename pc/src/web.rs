@@ -1,6 +1,6 @@
 //! The server inside the app (127.0.0.1 only): the built screens, and the addresses they ask for, answered for the
 //! PC's own lights (docs/SCREENS.md). PC-only addresses are under /api/pc/.
-use crate::lights::{self, PcLight};
+use crate::lights::PcLight;
 use crate::player::{lock, rgb, App, Play};
 use crate::store::{new_id, now_ms, Store};
 use crate::{follow, house, music};
@@ -76,7 +76,8 @@ pub fn place_new(store: &mut Store, lights: &[PcLight]) -> bool {
             store.data["placed"] = json!({});
         }
         store.data["placed"][&l.id] = json!(true);
-        fixtures_mut(store).push(lights::fixture(l, slot));
+        let f = crate::desk::fixture(store, l, slot);
+        fixtures_mut(store).push(f);
         added = true;
     }
     added
@@ -96,6 +97,9 @@ fn kelvin_rgb(k: f64) -> [u8; 3] {
 
 /// The screens' light command, kept as the light's color for when nothing plays
 fn control(store: &mut Store, id: &str, cmd: &Value) {
+    if cmd["color"].is_array() || cmd["kelvin"].is_number() {
+        house::uncover(store, id);
+    }
     if !store.data["idle"][id].is_object() {
         if !store.data["idle"].is_object() {
             store.data["idle"] = json!({});
@@ -601,7 +605,7 @@ mod tests {
 
     fn app() -> Arc<App> {
         let dir = std::env::temp_dir().join(format!("showstopper-web-{}", new_id()));
-        let app = Arc::new(App { store: Mutex::new(Store::open(dir).unwrap()), state: Default::default(), show_window: Default::default() });
+        let app = Arc::new(App { store: Mutex::new(Store::open(dir).unwrap()), state: Default::default(), show_window: Default::default(), menu: Default::default() });
         lock(&app.state).lights = vec![PcLight { id: "pc-jrainbow1".into(), name: "CPU fan".into(), device: 0, zone: 0, grid: None, leds: 8, header: true }];
         app
     }

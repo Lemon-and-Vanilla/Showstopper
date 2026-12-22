@@ -1,5 +1,6 @@
 //! What the PC lights show at each moment, and the thread that sends it to OpenRGB.
 //! Priority: screen-following or music, then a house show, then a show played here, then each light's own color.
+use crate::effects::Live;
 use crate::lights::{self, PcLight};
 use crate::orgb::{Client, Device};
 use crate::store::Store;
@@ -87,6 +88,10 @@ impl Play {
 /// Something that makes its own pictures (screen-following, music): colors for the lights given
 pub trait Source: Send {
     fn colors(&mut self, lights: &[PcLight], idle: &Value) -> Colors;
+    /// Whether it has had nothing to show for a while
+    fn quiet(&self) -> bool {
+        false
+    }
 }
 
 /// How a light shows itself when it is looked for
@@ -149,6 +154,8 @@ pub struct State {
     pub rescan: bool,
     /// a light being looked for or tried out
     pub test: Option<Test>,
+    /// what moving lights remember
+    pub live: Live,
     /// a color the owner asked to have saved in the mouse, once
     pub mouse_color: Option<[u8; 3]>,
 }
@@ -158,6 +165,8 @@ pub struct App {
     pub state: Mutex<State>,
     /// brings the window up (set once the tray app is running)
     pub show_window: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
+    /// makes the menu by the clock again, for the looks in it
+    pub menu: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -181,8 +190,8 @@ pub fn idle_color(idle: &Value, id: &str) -> [u8; 3] {
     c.map(|x| (x as f64 * k).round() as u8)
 }
 
-/// What a light's bulbs show when nothing plays: the owner's design for it, or its one color
-pub fn idle_colors(idle: &Value, l: &PcLight) -> Vec<[u8; 3]> {
+/// A light's colors at rest: the owner's design for it, or its one color
+pub fn still_colors(idle: &Value, l: &PcLight) -> Vec<[u8; 3]> {
     let (v, n) = (&idle[&l.id], lights::bulbs(l));
     let design = v["px"].as_array().filter(|p| v["painted"] == true && !p.is_empty());
     let Some(px) = design else { return vec![idle_color(idle, &l.id); n] };
@@ -201,30 +210,61 @@ impl State {
 }
 
 impl App {
+    pub fn menu_changed(&self) {
+        if let Some(again) = self.menu.get() {
+            again();
+        }
+    }
+
     /// One tick: what every light shows now
     pub fn tick(&self) -> Colors {
-        let idle = lock(&self.store).data["idle"].clone();
+        let (idle, desk, layout, away) = {
+            let store = lock(&self.store);
+            let desk = Some(store.data["desk_fx"].clone()).filter(|d| d["on"] == true);
+            let layout = desk.as_ref().map(|_| store.data["layout"].clone()).unwrap_or_default();
+            (store.data["idle"].clone(), desk, layout, store.data["settings"]["away"].as_f64().unwrap_or(0.0))
+        };
         let mut st = lock(&self.state);
-        let State { local, house, live_source, lights, .. } = &mut *st;
-        let mut out: Colors = lights.iter().map(|l| (l.id.clone(), idle_colors(&idle, l))).collect();
+        let State { local, house, live_source, lights, live, devices, .. } = &mut *st;
+        let mut out = live.resting(lights, &idle, desk.as_ref().map(|d| (d, &layout)), |l| still_colors(&idle, l));
         let now = Instant::now();
+        let mut playing = false;
         for (slot, theirs) in [(local, false), (house, true)] {
             let Some(play) = slot else { continue };
             // a house show past its end holds its last picture: the server says "stop" or what comes next in a moment
             match play.position(now).or(theirs.then(|| play.duration() - 0.001)) {
                 None => *slot = None,
                 Some(t) if play.output => match play.colors(t) {
-                    Ok(c) => c.into_iter().filter(|(id, _)| out.contains_key(id)).collect::<Vec<_>>().into_iter().for_each(|(id, px)| {
-                        out.insert(id, px);
-                    }),
+                    Ok(c) => {
+                        playing = true;
+                        c.into_iter().filter(|(id, _)| out.contains_key(id)).collect::<Vec<_>>().into_iter().for_each(|(id, px)| {
+                            out.insert(id, px);
+                        });
+                    }
                     Err(_) => *slot = None, // a show the engine can't draw is stopped
                 },
                 Some(_) => {}
             }
         }
         // a house show with the PC set picked wins over screen-following and music
-        if let Some(source) = live_source.as_mut().filter(|_| house.is_none()) {
+        let mut quiet = true;
+        let free = house.is_none();
+        if let Some(source) = live_source.as_mut().filter(|_| free) {
             out.extend(source.colors(lights, &idle));
+            quiet = source.quiet();
+        }
+        let typing = lights.iter().find(|l| l.grid.is_some() && idle[&l.id]["typing"]["kind"].is_string()).filter(|_| !playing);
+        match typing.and_then(|l| Some((l, out.get_mut(&l.id)?))) {
+            Some((l, px)) => {
+                let names = || devices.iter().find(|d| d.index == l.device).and_then(|d| lights::key_names(d, l)).unwrap_or_default();
+                live.typing(l, &idle[&l.id], names, px);
+            }
+            None => live.forget_keys(),
+        }
+        // nobody there: the lights fade out, but not under a show, a film or a song
+        let here = live.presence(if playing || !quiet { 0.0 } else { away });
+        if here < 1.0 {
+            out.values_mut().flatten().for_each(|c| *c = c.map(|v| (v as f32 * here) as u8));
         }
         if let Some(test) = st.test.as_ref().filter(|t| t.until > now) {
             test.show(crate::store::now_ms(), &mut out);
@@ -403,8 +443,8 @@ mod tests {
         assert_eq!(idle_color(&json!({"a": {"on": false}}), "a"), [0; 3]);
         let l = PcLight { id: "a".into(), name: "a".into(), device: 0, zone: 0, grid: None, leds: 4, header: true };
         let mut v = json!({"a": {"color": "#ff0000", "brightness": 50, "painted": true, "px": ["#ffffff", "#0000ff"]}});
-        assert_eq!(idle_colors(&v, &l), [[128; 3], [128; 3], [0, 0, 128], [0, 0, 128]]);
+        assert_eq!(still_colors(&v, &l), [[128; 3], [128; 3], [0, 0, 128], [0, 0, 128]]);
         v["a"]["painted"] = json!(false);
-        assert_eq!(idle_colors(&v, &l), [[128, 0, 0]; 4]);
+        assert_eq!(still_colors(&v, &l), [[128, 0, 0]; 4]);
     }
 }

@@ -262,6 +262,13 @@ pub fn fixture(l: &PcLight, slot: usize) -> Value {
     f
 }
 
+/// A keyboard's keys by name, one for each place in its grid
+pub fn key_names(d: &Device, l: &PcLight) -> Option<Vec<Option<String>>> {
+    let start: usize = d.zones[..l.zone.min(d.zones.len())].iter().map(|z| z.count).sum();
+    let cells = &d.zones.get(l.zone)?.matrix.as_ref()?.2;
+    Some(cells.iter().map(|c| d.leds.get(start.checked_add(*c as usize)?).map(|k| k.trim_start_matches("Key: ").to_string())).collect())
+}
+
 /// Put a light's bulb colours onto its zone's LEDs inside the whole device's colours
 pub fn place(d: &Device, l: &PcLight, colors: &[[u8; 3]], out: &mut [[u8; 3]]) {
     if colors.is_empty() || l.zone >= d.zones.len() {

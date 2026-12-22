@@ -1,6 +1,7 @@
 //! Music-reactive: listens to chosen music apps only (not game sound), and moves each light's color with the beat.
-use crate::lights::{self, PcLight, Shape};
-use crate::player::{idle_colors, lock, Colors, Source};
+use crate::effects::{chance, places, power, Tone};
+use crate::lights::{PcLight, Shape};
+use crate::player::{lock, still_colors, Colors, Source};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -128,7 +129,11 @@ pub fn capture(pid: u32, on: &AtomicBool, level: &Mutex<HashMap<u32, Sound>>) ->
 }
 
 pub struct Listen {
-    motion: Motion,
+    /// each light's own, since each can follow a different part of the sound
+    motion: HashMap<String, Motion>,
+    at: Option<Instant>,
+    /// when there was last something to hear
+    heard: Instant,
     level: Arc<Mutex<HashMap<u32, Sound>>>,
     on: Arc<AtomicBool>,
 }
@@ -158,7 +163,7 @@ impl Listen {
                 std::thread::sleep(Duration::from_secs(2));
             }
         });
-        Listen { motion: Motion::default(), level, on }
+        Listen { motion: HashMap::new(), at: None, heard: Instant::now(), level, on }
     }
 }
 
@@ -169,15 +174,62 @@ impl Drop for Listen {
 }
 
 /// The ways a light can show the music, by the name the screens use
-pub const LOOKS: [&str; 6] = ["pulse", "spread", "bars", "wave", "chase", "beats"];
+pub const LOOKS: [&str; 10] = ["pulse", "spread", "bars", "wave", "chase", "beats", "ripple", "sparkle", "meter", "swirl"];
+/// Which part of the sound a light follows
+pub const HEAR: [&str; 4] = ["bass", "voice", "high", "all"];
 
 /// How long a wave takes from where it starts to the far end, seconds
 const WAVE: f32 = 0.6;
+/// How long a beat's ring takes to fade, and a spark, seconds
+const RING: f32 = 1.1;
+const SPARK: f32 = 0.45;
+
+/// How one light shows the music
+pub struct Tune {
+    pub look: String,
+    pub tone: Tone,
+    pub hear: String,
+    /// how strongly it answers: 1 is as heard
+    pub gain: f32,
+    /// how much of its light stays on when it's quiet, 0 to 1
+    pub glow: f32,
+    /// how fast what moves moves
+    pub pace: f32,
+    /// how bright the light is set, 0 to 1 (0 when it's off)
+    pub power: f32,
+}
+
+impl Tune {
+    pub fn of(l: &PcLight, v: &Value) -> Tune {
+        let part = |key: &str, usual: f64, low: f64, high: f64| v[key].as_f64().unwrap_or(usual).clamp(low, high) as f32;
+        Tune {
+            look: v["music"].as_str().unwrap_or(usual_look(l)).into(),
+            tone: Tone::of(v),
+            hear: v["hear"].as_str().unwrap_or("bass").into(),
+            gain: part("gain", 1.0, 0.2, 3.0),
+            glow: part("glow", 0.06, 0.0, 0.6),
+            pace: part("pace", 1.0, 0.25, 3.0),
+            power: power(v),
+        }
+    }
+
+    /// The sound as this light hears it
+    fn hears(&self, s: &Sound) -> Sound {
+        let top = |b: &[f32]| b.iter().copied().fold(0.0, f32::max);
+        let level = match self.hear.as_str() {
+            "voice" => top(&s.bands[3..6]),
+            "high" => top(&s.bands[6..]),
+            "all" => s.bands.iter().sum::<f32>() / BANDS as f32,
+            _ => s.level,
+        };
+        let more = |v: f32| (v * self.gain).min(1.0);
+        Sound { level: more(level), bands: s.bands.map(more), beats: s.beats }
+    }
+}
 
 /// What the looks that move remember between pictures
 #[derive(Default)]
 pub struct Motion {
-    at: Option<Instant>,
     /// (seconds ago, level), newest first
     past: VecDeque<(f32, f32)>,
     /// how far round the chase is, and the colors have drifted: 0..1
@@ -187,20 +239,38 @@ pub struct Motion {
     hue: f32,
     next: f32,
     beats: u32,
+    /// the beats still showing: (seconds ago, how strong, which)
+    hits: VecDeque<(f32, f32, u32)>,
+    /// for a light that doesn't follow the bass: what its part of the sound usually is, and seconds since its last hit
+    usual: f32,
+    rest: f32,
+    count: u32,
 }
 
 impl Motion {
-    fn step(&mut self, s: &Sound, dt: f32) {
-        self.past.iter_mut().for_each(|p| p.0 += dt);
+    fn step(&mut self, s: &Sound, t: &Tune, dt: f32) {
+        self.past.iter_mut().for_each(|p| p.0 += dt * t.pace);
         self.past.push_front((0.0, s.level));
         while self.past.back().is_some_and(|p| p.0 > WAVE * 1.5) {
             self.past.pop_back();
         }
-        self.chase = (self.chase + dt * (0.12 + s.level * 0.9)).fract();
-        self.drift = (self.drift + dt * 0.06).fract();
-        if s.beats != self.beats {
-            self.beats = s.beats;
+        self.chase = (self.chase + dt * t.pace * (0.12 + s.level * 0.9)).fract();
+        self.drift = (self.drift + dt * t.pace * 0.06).fract();
+        // a hit is a beat of the bass, or for the other parts of the sound a jump above what they have been
+        self.rest += dt;
+        let jump = s.level > self.usual + 0.25 && self.rest > 0.15;
+        self.usual += (s.level - self.usual) * (dt * 3.0).min(1.0);
+        let hit = if t.hear == "bass" { s.beats != self.beats } else { jump };
+        self.beats = s.beats;
+        self.hits.iter_mut().for_each(|h| h.0 += dt * t.pace);
+        while self.hits.back().is_some_and(|h| h.0 > RING) {
+            self.hits.pop_back();
+        }
+        if hit {
+            self.rest = 0.0;
+            self.count = self.count.wrapping_add(1);
             self.next += 0.17;
+            self.hits.push_front((0.0, 0.4 + 0.6 * s.level, self.count));
         }
         self.hue += (self.next - self.hue) * (dt * 14.0).min(1.0);
     }
@@ -211,48 +281,44 @@ impl Motion {
     }
 }
 
-/// A full, bright color; `hue` goes round once from 0 to 1
-fn hue(hue: f32) -> [f32; 3] {
-    [0.0, 1.0 / 3.0, 2.0 / 3.0].map(|k| (((hue - k).rem_euclid(1.0) - 0.5).abs() * 6.0 - 1.0).clamp(0.0, 1.0) * 255.0)
-}
-
-/// One light's picture. `own`: the colors picked for it, already as bright as the light is set. `rainbow`: use moving
-/// rainbow colors instead. `power`: how bright the light is set, 0 to 1 (0 when it's off).
-pub fn picture(l: &PcLight, look: &str, rainbow: bool, power: f32, own: &[[u8; 3]], s: &Sound, m: &Motion) -> Vec<[u8; 3]> {
-    let (n, grid) = (own.len(), l.grid.is_some());
+/// One light's picture. `own`: the colors picked for it, already as bright as the light is set. `s`: the sound as it
+/// hears it.
+pub fn picture(l: &PcLight, t: &Tune, own: &[[u8; 3]], s: &Sound, m: &Motion) -> Vec<[u8; 3]> {
+    let grid = l.grid.is_some();
     let round = matches!(l.shape(), Shape::Ring | Shape::Loop);
-    lights::spots(l).into_iter().zip(own).enumerate().map(|(i, ((x, y), own))| {
-        let (x, y, round_at) = (x as f32, y as f32, (i as f32 + 0.5) / n as f32);
-        // how far from where the sound starts: the bottom of a light that goes round (climbing both sides), else the middle
-        let out = match l.shape() {
-            Shape::Loop => {
-                // the bottom's middle is not halfway along: it is where x is 0.5 and y is 1
-                let wide = 16.0 / 9.0;
-                let way = if y >= 1.0 { (x - 0.5).abs() * wide } else if y <= 0.0 { wide / 2.0 + 1.0 + (0.5 - (x - 0.5).abs()) * wide } else { wide / 2.0 + 1.0 - y };
-                way / (wide + 1.0)
-            }
-            Shape::Ring => 1.0 - y,
-            _ => (x - 0.5).abs() * 2.0,
-        };
-        let along = if round { round_at } else { x };
+    let look = t.look.as_str();
+    places(l).into_iter().zip(own).enumerate().map(|(i, (p, own))| {
+        let from_low = if round { p.out } else { p.x };
         let bright = match look {
-            "spread" => ((s.level - out) * 3.0).clamp(0.0, 1.0) * (0.4 + 0.6 * s.level),
+            "spread" => ((s.level - p.out) * 3.0).clamp(0.0, 1.0) * (0.4 + 0.6 * s.level),
             "bars" => {
-                let pitch = if round { out } else { x };
-                let v = s.bands[((pitch * BANDS as f32) as usize).min(BANDS - 1)];
-                if grid { ((v - (1.0 - y)) * 6.0 + 0.5).clamp(0.0, 1.0) } else { v * v }
+                let v = s.bands[((from_low * BANDS as f32) as usize).min(BANDS - 1)];
+                if grid { ((v - (1.0 - p.y)) * 6.0 + 0.5).clamp(0.0, 1.0) } else { v * v }
             }
-            "wave" => m.level(out * WAVE).powf(1.5),
-            "chase" => (1.0 - (m.chase - along).rem_euclid(1.0) * 2.5).max(0.0).powi(2) * (0.15 + 0.85 * s.level),
+            "wave" => m.level(p.out * WAVE).powf(1.5),
+            "chase" => (1.0 - (m.chase - p.along).rem_euclid(1.0) * 2.5).max(0.0).powi(2) * (0.15 + 0.85 * s.level),
             "beats" => 0.25 + 0.75 * s.level,
+            "ripple" => {
+                // on a keyboard the rings are round; the rest is a line they run along
+                let far = if grid { ((p.x - 0.5) * 2.0).hypot((p.y - 0.5) * 0.55) } else { p.out };
+                m.hits.iter().map(|h| (1.0 - (far - h.0 * 1.5).abs() / 0.22).max(0.0) * (1.0 - h.0 / RING) * h.1).fold(0.0, f32::max)
+            }
+            "sparkle" => m.hits.iter().filter(|h| h.0 < SPARK && chance(i as u32, h.2) < 0.12 + 0.25 * h.1).map(|h| 1.0 - h.0 / SPARK).fold(0.0, f32::max),
+            "meter" => ((s.level - from_low) * 8.0 + 0.5).clamp(0.0, 1.0) * s.level.min(0.1) * 10.0,
+            "swirl" => 0.2 + 0.8 * s.level,
             _ => (s.level * 3.0).min(1.0) * (0.4 + 0.6 * s.level),
         };
+        // these three have colors of their own until a palette is picked
+        let toned = |k: f32| t.tone.at(k).map(|c| c * t.power);
         let color = match look {
-            "beats" => hue(m.hue + along * 0.12).map(|c| c * power),
-            _ if rainbow => hue(m.drift + along).map(|c| c * power),
+            "beats" => toned(m.hue + p.along * 0.12),
+            "swirl" => toned(p.along - m.chase),
+            "meter" if t.tone == Tone::Own => toned((1.0 - from_low) / 3.0),
+            "meter" => toned(from_low * 0.9),
+            _ if t.tone != Tone::Own => toned(m.drift + p.along),
             _ => own.map(f32::from),
         };
-        color.map(|c| (c * (0.06 + 0.94 * bright)) as u8)
+        color.map(|c| (c * (t.glow + (1.0 - t.glow) * bright)) as u8)
     }).collect()
 }
 
@@ -265,20 +331,60 @@ impl Source for Listen {
     fn colors(&mut self, lights: &[PcLight], idle: &Value) -> Colors {
         // the app that is loudest leads
         let sound = lock(&self.level).values().max_by(|a, b| a.level.total_cmp(&b.level)).cloned().unwrap_or_default();
-        let dt = self.motion.at.replace(Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f32()).min(0.2);
-        self.motion.step(&sound, dt);
+        if sound.level > 0.05 {
+            self.heard = Instant::now();
+        }
+        let dt = self.at.replace(Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f32()).min(0.2);
         lights.iter().map(|l| {
             let v = &idle[&l.id];
-            let look = v["music"].as_str().unwrap_or(usual_look(l));
-            let power = if v["on"] == false { 0.0 } else { v["brightness"].as_f64().unwrap_or(60.0).clamp(0.0, 100.0) as f32 / 100.0 };
-            (l.id.clone(), picture(l, look, v["rainbow"] == true, power, &idle_colors(idle, l), &sound, &self.motion))
+            let tune = Tune::of(l, v);
+            let s = tune.hears(&sound);
+            let motion = self.motion.entry(l.id.clone()).or_default();
+            motion.step(&s, &tune, dt);
+            (l.id.clone(), picture(l, &tune, &still_colors(idle, l), &s, motion))
         }).collect()
+    }
+
+    fn quiet(&self) -> bool {
+        self.heard.elapsed() > Duration::from_secs(60)
+    }
+}
+
+type Draw<'a> = &'a mut dyn FnMut(f32) -> Vec<[u8; 3]>;
+
+/// Four seconds of every look on the light `l`, with a pretend song: `film` is given each one's name and what draws it
+pub fn previews(l: &PcLight, own: &[[u8; 3]], film: &mut dyn FnMut(&str, Draw)) {
+    for look in LOOKS {
+        let tune = Tune { look: look.into(), ..Tune::of(l, &Value::Null) };
+        let tune = Tune { power: 1.0, ..tune };
+        let mut m = Motion::default();
+        // 120 beats a minute; each band of pitch has a tune of its own
+        let song = |t: f32| {
+            let since = (t * 2.0).fract();
+            let band = |b: usize| (0.35 + 0.65 * chance(b as u32, (t * 4.0) as u32 % 16)) * (1.0 - 0.6 * (t * 4.0).fract());
+            Sound { level: (-since * 3.2).exp(), bands: std::array::from_fn(band), beats: (t * 2.0) as u32 + 1 }
+        };
+        (0..60).for_each(|f| m.step(&song(f as f32 / 15.0), &tune, 1.0 / 15.0)); // as if it had been playing
+        film(look, &mut |t| {
+            let s = song(t + 4.0);
+            m.step(&s, &tune, 1.0 / 15.0);
+            picture(l, &tune, own, &s, &m)
+        });
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lights;
+    use serde_json::json;
+
+    fn tune(look: &str, more: Value) -> Tune {
+        let l = PcLight { id: "k".into(), name: "k".into(), device: 0, zone: 0, grid: None, leds: 10, header: true };
+        let mut v = json!({"music": look, "brightness": 100});
+        more.as_object().into_iter().flatten().for_each(|(k, x)| v[k] = x.clone());
+        Tune::of(&l, &v)
+    }
 
     fn tone(hz: f32, n: usize) -> Vec<f32> {
         (0..n).map(|i| (i as f32 * hz * std::f32::consts::TAU / 48000.0).sin() * 0.5).collect()
@@ -296,7 +402,7 @@ mod tests {
         let l = PcLight { id: "k".into(), name: "k".into(), device: 0, zone: 0, grid: None, leds: 10, header: true };
         let lit = |level: f32| {
             let s = Sound { level, ..Default::default() };
-            picture(&l, "spread", false, 1.0, &[[255, 0, 0]; 10], &s, &Motion::default()).iter().filter(|c| c[0] > 100).count()
+            picture(&l, &tune("spread", json!({})), &[[255, 0, 0]; 10], &s, &Motion::default()).iter().filter(|c| c[0] > 100).count()
         };
         assert_eq!(lit(0.0), 0);
         assert!(lit(1.0) >= 7, "{}", lit(1.0));
@@ -330,21 +436,37 @@ mod tests {
         for l in [&kb, &fan, &back] {
             let own = vec![[200, 100, 50]; lights::bulbs(l)];
             for look in LOOKS {
-                for rainbow in [false, true] {
+                for colors in ["own", "rainbow", "palette"] {
+                    let t = tune(look, json!({"colors": colors, "palette": ["#ff8000", "#ff00ff"]}));
+                    let hush = Sound::default();
                     let (mut quiet, mut loud) = (Motion::default(), Motion::default());
-                    let (hush, song) = (Sound::default(), Sound { level: 1.0, bands: [1.0; BANDS], beats: 3 });
-                    (0..40).for_each(|_| { quiet.step(&hush, 0.033); loud.step(&song, 0.033); });
-                    let (a, b) = (picture(l, look, rainbow, 1.0, &own, &hush, &quiet), picture(l, look, rainbow, 1.0, &own, &song, &loud));
+                    let song = |i: u32| Sound { level: 1.0, bands: [1.0; BANDS], beats: i / 8 };
+                    (0..42).for_each(|i| { quiet.step(&hush, &t, 0.033); loud.step(&song(i), &t, 0.033); });
+                    let (a, b) = (picture(l, &t, &own, &hush, &quiet), picture(l, &t, &own, &song(42), &loud));
                     assert_eq!(b.len(), own.len());
-                    let off = picture(l, look, rainbow, 0.0, &vec![[0; 3]; own.len()], &song, &loud);
-                    assert_eq!(sum(&off), 0, "{look} lights a light that is off");
-                    assert!(sum(&b) > sum(&a), "{look} {rainbow} {:?}: {} then {}", l.shape(), sum(&a), sum(&b));
+                    let off = Tune { power: 0.0, ..tune(look, json!({"colors": colors})) };
+                    assert_eq!(sum(&picture(l, &off, &vec![[0; 3]; own.len()], &song(42), &loud)), 0, "{look} lights a light that is off");
+                    assert!(sum(&b) > sum(&a), "{look} {colors} {:?}: {} then {}", l.shape(), sum(&a), sum(&b));
                 }
             }
         }
         // bars: a low note fills the keyboard's left, not its right
         let low = Sound { bands: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], ..Default::default() };
-        let p = picture(&kb, "bars", false, 1.0, &[[255; 3]; 132], &low, &Motion::default());
+        let p = picture(&kb, &tune("bars", json!({})), &[[255; 3]; 132], &low, &Motion::default());
         assert!(p[0][0] > 200 && p[21][0] < 40);
+    }
+    #[test]
+    fn a_light_can_follow_its_own_part_of_the_sound() {
+        let bass = Sound { level: 1.0, bands: [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], beats: 1 };
+        let hears = |more| tune("pulse", more).hears(&bass).level;
+        assert_eq!((hears(json!({})), hears(json!({"hear": "voice"})), hears(json!({"hear": "high"})), hears(json!({"hear": "all"}))), (1.0, 0.0, 0.0, 0.25));
+        assert_eq!(hears(json!({"hear": "all", "gain": 2})), 0.5);
+        assert_eq!(hears(json!({"gain": 0.5})), 0.5);
+        // one that follows the voice answers when it starts, not to the bass
+        let (t, mut m) = (tune("ripple", json!({"hear": "voice"})), Motion::default());
+        (0..30).for_each(|i| m.step(&t.hears(&Sound { beats: i, ..bass.clone() }), &t, 0.033));
+        assert!(m.hits.is_empty());
+        m.step(&t.hears(&Sound { bands: [1.0; BANDS], ..bass.clone() }), &t, 0.033);
+        assert_eq!(m.hits.len(), 1);
     }
 }

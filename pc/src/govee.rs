@@ -308,7 +308,7 @@ mod tests {
         far.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
         let strip = Strip { s: near, to: far.local_addr().unwrap() };
         let dir = std::env::temp_dir().join(format!("showstopper-strip-{}", std::process::id()));
-        let app = Arc::new(App { store: std::sync::Mutex::new(crate::store::Store::open(dir.clone()).unwrap()), state: Default::default(), show_window: Default::default() });
+        let app = Arc::new(App { store: std::sync::Mutex::new(crate::store::Store::open(dir.clone()).unwrap()), state: Default::default(), show_window: Default::default(), menu: Default::default() });
         let a = app.clone();
         let driver = std::thread::spawn(move || drive(&a, &strip, 10));
         let begun = Instant::now();

@@ -1,4 +1,7 @@
+pub mod desk;
+pub mod effects;
 pub mod lights;
+pub mod looks;
 pub mod orgb;
 pub mod player;
 pub mod store;

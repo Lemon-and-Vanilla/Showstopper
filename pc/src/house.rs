@@ -1,6 +1,7 @@
 //! The link to the home server (docs/PC-LINK.md): the PC always asks, the server never connects in. Also the PC
 //! program's own settings addresses (/api/pc/...).
-use crate::lights;
+use crate::effects::{self, MOVES, TYPING};
+use crate::{desk, lights, looks};
 use crate::player::{lock, rgb, App, Play, Test, Try};
 use crate::store::{now_ms, Store};
 use crate::web::{self, Reply};
@@ -185,7 +186,7 @@ fn settings(app: &App) -> Value {
     json!({
         "mode": s["mode"].as_str().unwrap_or("off"), "server": server.unwrap_or_default(), "server_online": st.server_online,
         "music_apps": s["music_apps"].as_array().cloned().unwrap_or_else(|| vec![json!(crate::music::DEFAULT_APPS[0])]),
-        "mouse": st.devices.iter().find(|d| d.saving_mouse()).map(|d| d.name.clone()), "openrgb": st.connected, "lights": lights, "headers": headers, "playing": st.local.as_ref().is_some_and(|p| p.output),
+        "mouse": st.devices.iter().find(|d| d.saving_mouse()).map(|d| d.name.clone()), "openrgb": st.connected, "lights": lights, "headers": headers, "away": s["away"].as_f64().unwrap_or(0.0), "playing": st.local.as_ref().is_some_and(|p| p.output),
     })
 }
 
@@ -216,13 +217,8 @@ fn set_leds(app: &App, id: &str, leds: u64) {
             m.shift_remove(id);
         }
     }
-    for f in store.data["layout"]["fixtures"].as_array_mut().into_iter().flatten().filter(|f| f["deviceId"] == id && light.leds > 0) {
-        // it stays where it was put (read with the bulbs it had); only its bulbs change
-        let had = f["count"].as_u64().unwrap_or(0) as usize;
-        let place = lights::handles(&lights::PcLight { leds: had, ..light.clone() }, f);
-        if !lights::put(&light, f, &place) {
-            *f = lights::fixture(&light, 0);
-        }
+    if light.leds > 0 {
+        desk::refit(&light, &mut store.data["layout"]); // it stays where it was put; only its bulbs change
     }
     let _ = store.save();
     drop(store);
@@ -303,7 +299,7 @@ fn setup(app: &App) -> Value {
     let on_it: Vec<Value> = layout["fixtures"].as_array().into_iter().flatten()
         .filter_map(|f| Some(drawn(all.iter().find(|l| f["deviceId"] == l.id.as_str())?, f)))
         .collect();
-    json!({"photo": layout["background"], "lights": on_it})
+    json!({"photo": layout["background"], "lights": on_it, "shapes": layout["shapes"], "drawn": desk::drawn(&store)})
 }
 
 /// The device pages: every light, how its bulbs lie, and the owner's design for it
@@ -333,20 +329,66 @@ fn devices(app: &App) -> Value {
         let one = v["color"].as_str().unwrap_or("#ff8c32");
         let (n, design) = (lights::bulbs(l), v["px"].as_array().filter(|p| !p.is_empty()));
         let px = design.filter(|_| v["painted"] == true).map_or(vec![json!(one); n], |p| (0..n).map(|i| p[i * p.len() / n].clone()).collect());
-        // a keyboard's keys by name, one for each place in its grid
-        let keys = boards.iter().find(|d| d.index == l.device).and_then(|d| {
-            let start: usize = d.zones[..l.zone.min(d.zones.len())].iter().map(|z| z.count).sum();
-            let cells = &d.zones.get(l.zone)?.matrix.as_ref()?.2;
-            Some(cells.iter().map(|c| d.leds.get(start.checked_add(*c as usize)?).map(|k| k.trim_start_matches("Key: ").to_string())).collect::<Vec<_>>())
-        });
+        let keys = boards.iter().find(|d| d.index == l.device).and_then(|d| lights::key_names(d, l));
         let strip = l.id == crate::govee::LIGHT;
         json!({"fps": strip.then(|| v["fps"].as_u64().unwrap_or(crate::govee::FPS)), "zones": strip.then_some(crate::govee::ZONES),
                "header": l.header, "leds": l.leds, "id": l.id, "name": l.name, "shape": shape_name(l), "grid": l.grid, "keys": keys, "px": px, "online": online,
                "painted": v["painted"] == true, "design": design.is_some(), "on": v["on"] != false,
                "brightness": v["brightness"].as_f64().unwrap_or(60.0), "turn": v["turn"].as_u64().unwrap_or(0), "flip": v["flip"] == true,
-               "music": v["music"].as_str().unwrap_or(crate::music::usual_look(l)), "rainbow": v["rainbow"] == true})
+               "music": v["music"].as_str().unwrap_or(crate::music::usual_look(l)), "fx": v["fx"], "typing": v["typing"], "palette": v["palette"],
+               "colors": match effects::Tone::of(v) { effects::Tone::Own => "own", effects::Tone::Rainbow => "rainbow", effects::Tone::Palette(_) => "palette" },
+               "hear": v["hear"].as_str().unwrap_or("bass"), "gain": v["gain"].as_f64().unwrap_or(1.0), "glow": v["glow"].as_f64().unwrap_or(0.06), "pace": v["pace"].as_f64().unwrap_or(1.0)})
     }).collect();
-    json!({"test": testing, "lights": list, "mode": store.data["settings"]["mode"].as_str().unwrap_or("off")})
+    json!({"test": testing, "lights": list, "mode": store.data["settings"]["mode"].as_str().unwrap_or("off"), "desk_fx": store.data["desk_fx"]})
+}
+
+/// Something of the light's own is to be seen now: what would hide it is switched off (an effect with colors of its own,
+/// or one across the whole desk)
+pub fn uncover(store: &mut Store, id: &str) {
+    if store.data["desk_fx"]["on"] == true {
+        store.data["desk_fx"]["on"] = json!(false);
+    }
+    if store.data["idle"][id]["fx"]["kind"].as_str().is_some_and(|k| k == "show" || k == "busy") {
+        store.data["idle"][id]["fx"] = Value::Null;
+    }
+}
+
+/// Whether these are settings an effect can have. None: no.
+fn fits_fx(fx: &Value, l: &lights::PcLight) -> bool {
+    let speed = fx["speed"].is_null() || fx["speed"].as_f64().is_some_and(|s| (0.05..=5.0).contains(&s));
+    fx.is_null() || speed && match fx["kind"].as_str() {
+        Some("busy") => true,
+        Some("show") => effects::try_effect(fx, l).is_ok(),
+        Some(k) => MOVES.contains(&k),
+        None => false,
+    }
+}
+
+fn fits_typing(t: &Value, l: &lights::PcLight) -> bool {
+    let or_none = |v: &Value, ok: bool| v.is_null() || ok;
+    t.is_null() || l.grid.is_some() && t["kind"].as_str().is_some_and(|k| TYPING.contains(&k)) && or_none(&t["color"], looks::is_color(&t["color"]))
+        && or_none(&t["palette"], looks::is_palette(&t["palette"])) && or_none(&t["colors"], COLORS.contains(&t["colors"].as_str().unwrap_or("")))
+        && or_none(&t["speed"], t["speed"].as_f64().is_some_and(|s| (0.2..=4.0).contains(&s)))
+}
+
+const COLORS: [&str; 3] = ["own", "rainbow", "palette"];
+
+/// One effect across every light at once, or none
+fn across(app: &App, body: &Value) -> Reply {
+    let mut store = lock(&app.store);
+    if body["on"] == true {
+        if let Err(e) = effects::effect_show(body, &store.data["layout"], "all") {
+            return reply(400, json!({"error": e}));
+        }
+        store.data["desk_fx"] = json!({"on": true, "effect": body["effect"], "params": body["params"], "speed": body["speed"]});
+    } else if store.data["desk_fx"].is_object() {
+        store.data["desk_fx"]["on"] = json!(false);
+    }
+    if store.save().is_err() {
+        return reply(500, json!({"error": "Couldn't save on this PC."}));
+    }
+    drop(store);
+    reply(200, devices(app))
 }
 
 /// Keep part of what a light shows: its design (`px`), its wiring (`turn`, `flip`), or how it follows music
@@ -366,21 +408,32 @@ fn dress(app: &App, body: &Value) -> Reply {
     }
     let mut keep = serde_json::Map::new();
     if let Some(px) = body["px"].as_array() {
-        if px.len() != n || !px.iter().all(|c| c.as_str().is_some_and(|c| c.len() == 7 && c.starts_with('#') && rgb(c).is_some())) {
+        if px.len() != n || !px.iter().all(looks::is_color) {
             return reply(400, json!({"error": "That design doesn't fit this light."}));
         }
         keep.insert("px".into(), body["px"].clone());
         keep.insert("painted".into(), json!(true));
     }
-    for (key, fits) in [("painted", body["painted"].is_boolean()), ("flip", body["flip"].is_boolean()), ("rainbow", body["rainbow"].is_boolean()),
+    for (key, fits) in [("painted", body["painted"].is_boolean()), ("flip", body["flip"].is_boolean()),
                         ("fps", id == crate::govee::LIGHT && body["fps"].as_u64().is_some_and(|f| crate::govee::FPS_RANGE.contains(&f))),
                         ("turn", body["turn"].as_u64().is_some_and(|t| (t as usize) < n)),
-                        ("music", body["music"].as_str().is_some_and(|m| crate::music::LOOKS.contains(&m)))] {
+                        ("music", body["music"].as_str().is_some_and(|m| crate::music::LOOKS.contains(&m))),
+                        ("colors", body["colors"].as_str().is_some_and(|c| COLORS.contains(&c))), ("palette", looks::is_palette(&body["palette"])),
+                        ("hear", body["hear"].as_str().is_some_and(|h| crate::music::HEAR.contains(&h))),
+                        ("gain", body["gain"].as_f64().is_some_and(|x| (0.2..=3.0).contains(&x))), ("glow", body["glow"].as_f64().is_some_and(|x| (0.0..=0.6).contains(&x))), ("pace", body["pace"].as_f64().is_some_and(|x| (0.25..=3.0).contains(&x))),] {
         if fits {
             keep.insert(key.into(), body[key].clone());
         } else if !body[key].is_null() {
             return reply(400, json!({"error": "That can't be set on this light."}));
         }
+    }
+    // these two can be set to nothing
+    for (key, fits) in [("fx", fits_fx(&body["fx"], &l)), ("typing", fits_typing(&body["typing"], &l))] {
+        let Some(v) = body.get(key) else { continue };
+        if !fits {
+            return reply(400, json!({"error": "That effect can't be set on this light."}));
+        }
+        keep.insert(key.into(), v.clone());
     }
     {
         let mut store = lock(&app.store);
@@ -389,6 +442,9 @@ fn dress(app: &App, body: &Value) -> Reply {
         }
         if !store.data["idle"][id].is_object() {
             store.data["idle"][id] = json!({});
+        }
+        if ["px", "painted", "fx"].iter().any(|k| keep.contains_key(*k)) {
+            uncover(&mut store, id);
         }
         for (k, v) in keep {
             store.data["idle"][id][k] = v;
@@ -453,6 +509,11 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
                     web::set_mode(app, "music");
                 }
             }
+            if let Some(minutes) = body["away"].as_f64().filter(|m| (0.0..=600.0).contains(m)) {
+                let mut store = lock(&app.store);
+                store.data["settings"]["away"] = json!(minutes);
+                let _ = store.save();
+            }
             if let (Some(id), Some(n)) = (body["light"].as_str(), body["leds"].as_u64()) {
                 set_leds(app, id, n);
             }
@@ -469,6 +530,29 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
         ("GET", ["devices"]) => reply(200, devices(app)),
         ("POST", ["devices"]) => dress(app, body),
         ("POST", ["place"]) => place(app, body),
+        ("POST", ["across"]) => across(app, body),
+        ("GET", ["previews"]) => reply(200, effects::previews().clone()),
+        ("POST", ["desk"]) if body["drawn"].is_boolean() => {
+            let all = lock(&app.state).lights.clone();
+            let mut store = lock(&app.store);
+            desk::show(&mut store, body["drawn"] == true, &all);
+            let saved = store.save();
+            drop(store);
+            if saved.is_ok() { reply(200, setup(app)) } else { reply(500, json!({"error": "Couldn't save on this PC."})) }
+        }
+        ("GET", ["shelf"]) => reply(200, looks::shelf(&lock(&app.store))),
+        ("POST", ["shelf"]) => {
+            let mut store = lock(&app.store);
+            let done = looks::put(&mut store, body).and_then(|_| store.save().map_err(|_| "Couldn't save on this PC."));
+            let now = looks::shelf(&store);
+            drop(store);
+            app.menu_changed();
+            match done {
+                Ok(()) => reply(200, now),
+                Err(e) => reply(400, json!({"error": e})),
+            }
+        }
+        ("POST", ["looks", id]) => if looks::use_look(app, id) { reply(200, settings(app)) } else { reply(404, json!({"error": "That look isn't there any more."})) },
         ("GET", ["house", "shows"]) => match base.and_then(|b| get(&b, "/api/shows")) {
             Some(list) => reply(200, list),
             None => reply(502, json!({"error": NO_SERVER})),
