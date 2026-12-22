@@ -25,6 +25,7 @@
   const ICONS = {
     house: "M4 11 12 4l8 7v9H4zM10 20v-5h4v5",
     gaming: "M6 8h12a4 4 0 0 1 4 4v1a4 4 0 0 1-7 2.6h-6A4 4 0 0 1 2 13v-1a4 4 0 0 1 4-4zM7 10.5v3M5.5 12h3M16 11h.01M18 13h.01",
+    setup: "M3 5h18v11H3zM9 20h6M12 16v4",
     modes: "M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4",
     lights: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3 11v1h6v-1a6 6 0 0 0-3-11z",
     shows: "M4 6h16v12H4zM10 9l5 3-5 3z",
@@ -55,7 +56,7 @@
     const toggle = document.createElement("div");
     toggle.className = "pc-switch";
     const house = button("", "house", "House", local ? "/pc/house" : "/");
-    const gaming = button("", "gaming", "Gaming", local ? "/pc" : PC + "/pc");
+    const gaming = button("", "gaming", "Gaming", (local ? "" : PC) + "/setup");
     (local ? gaming : house).setAttribute("aria-current", "true");
     toggle.append(house, gaming);
     side.querySelector(".brand").after(toggle);
@@ -64,12 +65,10 @@
 
     // the gaming menu: the schedule and the home page belong to the house, so they are not in it
     style.textContent += '#side .nav[data-view="home"], #side .nav[data-view="schedule"], #side .nav .k { display: none }';
-    if (location.pathname === "/pc") {
-      const items = [["modes", "Modes", "/pc"], ["lights", "Lights", "/#lights"], ["shows", "Shows", "/#shows"], ["sets", "Sets", "/#house"]]
-        .map(([name, text, href]) => button(name === "modes" ? "nav on" : "nav", name, text, href));
-      toggle.after(...items);
-    } else {
-      side.querySelector(".nav[data-view]").before(button("nav", "modes", "Modes", "/pc"));
-    }
+    const item = ([name, text, href]) => button(location.pathname === href ? "nav on" : "nav", name, text, href);
+    const ours = [["setup", "My setup", "/setup"], ["modes", "Modes", "/pc"]].map(item);
+    const first = side.querySelector(".nav[data-view]");
+    if (first) first.before(...ours);
+    else toggle.after(...ours, ...[["lights", "Lights", "/#lights"], ["shows", "Shows", "/#shows"], ["sets", "Sets", "/#house"]].map(item));
   });
 })();

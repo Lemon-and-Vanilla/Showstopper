@@ -18,6 +18,25 @@ pub struct PcLight {
     pub header: bool,
 }
 
+/// How a light's bulbs lie
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Shape {
+    /// rows, columns
+    Grid(usize, usize),
+    Ring,
+    Strip,
+}
+
+impl PcLight {
+    pub fn shape(&self) -> Shape {
+        match self.grid {
+            Some((h, w)) if h > 1 && w > 1 => Shape::Grid(h, w),
+            _ if self.header && self.leds > 2 => Shape::Ring,
+            _ => Shape::Strip,
+        }
+    }
+}
+
 pub fn slug(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
@@ -99,34 +118,88 @@ pub fn bulbs(l: &PcLight) -> usize {
     }
 }
 
+/// The path of a light's bulbs from the few points it is dragged by on the photo: a keyboard's four corners (top left,
+/// top right, bottom left, bottom right), a ring's box (two corners), or a strip's own corners in wire order
+pub fn trace(l: &PcLight, handles: &[[f64; 2]]) -> Option<(Vec<[f64; 2]>, Option<Vec<usize>>)> {
+    let mix = |a: [f64; 2], b: [f64; 2], k: f64| [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+    let tenth = |p: [f64; 2]| p.map(|v| (v * 10.0).round() / 10.0);
+    if handles.iter().flatten().any(|v| !v.is_finite() || v.abs() > 10_000.0) {
+        return None;
+    }
+    let (points, counts): (Vec<[f64; 2]>, Option<Vec<usize>>) = match (l.shape(), handles) {
+        // a row is one side (columns 0..w-1) and the hop to the next row is a side holding the row's last key
+        (Shape::Grid(h, w), &[tl, tr, bl, br]) => {
+            let row = |r: usize| r as f64 / (h - 1) as f64;
+            let pts = (0..h).flat_map(|r| [mix(tl, bl, row(r)), mix(tr, br, row(r))]).collect();
+            let mut counts: Vec<usize> = (0..h - 1).flat_map(|_| [w - 1, 1]).collect();
+            counts.push(w);
+            (pts, Some(counts))
+        }
+        (Shape::Ring, &[a, b]) => {
+            let (c, rx, ry) = (mix(a, b, 0.5), (b[0] - a[0]).abs() / 2.0, (b[1] - a[1]).abs() / 2.0);
+            let turn = |i: usize| (i as f64 / l.leds as f64 * 2.0 * PI - PI / 2.0).sin_cos();
+            let pts = (0..l.leds).map(turn).map(|(sin, cos)| [c[0] + rx * cos, c[1] + ry * sin]).collect();
+            let mut counts = vec![1; l.leds - 2];
+            counts.push(2);
+            (pts, Some(counts))
+        }
+        (Shape::Strip, p) if (2..=20).contains(&p.len()) => (p.to_vec(), None),
+        _ => return None,
+    };
+    Some((points.into_iter().map(tenth).collect(), counts))
+}
+
+fn pairs(v: &Value) -> Vec<[f64; 2]> {
+    v.as_array().into_iter().flatten().filter_map(|p| Some([p[0].as_f64()?, p[1].as_f64()?])).collect()
+}
+
+/// The points a light in the layout is dragged by; worked out from its bulbs when it was moved on the Sets screen
+pub fn handles(l: &PcLight, fixture: &Value) -> Vec<[f64; 2]> {
+    let (points, kept) = (pairs(&fixture["points"]), pairs(&fixture["handles"]));
+    if trace(l, &kept).is_some_and(|t| t.0 == points) {
+        return kept;
+    }
+    match l.shape() {
+        Shape::Grid(..) if points.len() >= 4 => vec![points[0], points[1], points[points.len() - 2], points[points.len() - 1]],
+        Shape::Ring if !points.is_empty() => {
+            let edge = |i: usize, f: fn(f64, f64) -> f64| points.iter().map(|p| p[i]).reduce(f).unwrap_or(0.0);
+            vec![[edge(0, f64::min), edge(1, f64::min)], [edge(0, f64::max), edge(1, f64::max)]]
+        }
+        _ => points,
+    }
+}
+
+/// Put a light where its handles say, in its layout fixture. False when they don't fit the light.
+pub fn put(l: &PcLight, fixture: &mut Value, handles: &[[f64; 2]]) -> bool {
+    let Some((points, counts)) = trace(l, handles) else { return false };
+    fixture["count"] = json!(bulbs(l));
+    fixture["points"] = json!(points);
+    fixture["handles"] = json!(handles);
+    match counts {
+        Some(c) => fixture["segCounts"] = json!(c),
+        None => {
+            if let Some(m) = fixture.as_object_mut() {
+                m.shift_remove("segCounts");
+            }
+        }
+    }
+    true
+}
+
 /// The layout fixture a new light starts with, `slot` places along. The engine puts each bulb exactly on a key.
 pub fn fixture(l: &PcLight, slot: usize) -> Value {
     let top = 200.0 + slot as f64 * 180.0;
-    let (points, counts): (Vec<[f64; 2]>, Vec<usize>) = match l.grid {
-        // a row is one side (columns 0..w-1) and the hop to the next row is a side holding the row's last key
-        Some((h, w)) if w > 1 && h > 1 => {
-            let step = 24.0;
-            let pts = (0..h).flat_map(|r| [0, w - 1].map(|c| [300.0 + c as f64 * step, top + r as f64 * step])).collect();
-            let mut counts: Vec<usize> = (0..h - 1).flat_map(|_| [w - 1, 1]).collect();
-            counts.push(w);
-            (pts, counts)
+    let mut f = json!({"id": l.id, "name": l.name, "deviceId": l.id, "type": "string", "perLight": 1, "size": 7});
+    let start = match l.shape() {
+        Shape::Grid(h, w) => {
+            let (right, low) = (300.0 + (w - 1) as f64 * 24.0, top + (h - 1) as f64 * 24.0);
+            vec![[300.0, top], [right, top], [300.0, low], [right, low]]
         }
-        _ if l.leds > 2 => {
-            let n = l.leds;
-            let pts = (0..n)
-                .map(|i| {
-                    let a = i as f64 / n as f64 * 2.0 * PI - PI / 2.0;
-                    [(1100.0 + 60.0 * a.cos()).round(), (top + 60.0 + 60.0 * a.sin()).round()]
-                })
-                .collect();
-            let mut counts = vec![1; n - 2];
-            counts.push(2);
-            (pts, counts)
-        }
-        _ => (vec![[300.0, top], [700.0, top]], vec![l.leds]),
+        Shape::Ring => vec![[1040.0, top], [1160.0, top + 120.0]],
+        Shape::Strip => vec![[300.0, top], [700.0, top]],
     };
-    json!({"id": l.id, "name": l.name, "deviceId": l.id, "type": "string", "count": bulbs(l), "perLight": 1, "size": 7,
-           "points": points, "segCounts": counts})
+    put(l, &mut f, &start);
+    f
 }
 
 /// Put a light's bulb colours onto its zone's LEDs inside the whole device's colours
@@ -171,13 +244,37 @@ mod tests {
             let (r, c) = (i / 22, i % 22);
             assert!((p.0 - (300.0 + 24.0 * c as f64)).abs() < 1e-6 && (p.1 - (200.0 + 24.0 * r as f64)).abs() < 1e-6, "cell {r},{c} at {p:?}");
         }
-        let fan = PcLight { grid: None, leds: 16, ..keyboard() };
+        let fan = PcLight { grid: None, leds: 16, header: true, ..keyboard() };
         let f = fixture(&fan, 0);
         let (pos, _) = fixture_bulbs(&f).unwrap();
         assert_eq!(pos.len(), 16);
         for (p, q) in pos.iter().zip(f["points"].as_array().unwrap()) {
             assert!((p.0 - q[0].as_f64().unwrap()).abs() < 1e-6 && (p.1 - q[1].as_f64().unwrap()).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn a_light_put_on_the_photo_keeps_its_place_and_its_handles() {
+        let corners = [[900.0, 480.0], [1190.0, 470.0], [920.0, 530.0], [1220.0, 515.0]];
+        let mut f = fixture(&keyboard(), 0);
+        assert!(put(&keyboard(), &mut f, &corners));
+        assert_eq!(handles(&keyboard(), &f), corners);
+        let (pos, _) = fixture_bulbs(&f).unwrap();
+        for (bulb, corner) in [(0, 0), (21, 1), (110, 2), (131, 3)] {
+            assert!((pos[bulb].0 - corners[corner][0]).abs() < 0.1 && (pos[bulb].1 - corners[corner][1]).abs() < 0.1);
+        }
+        // moved on the Sets screen: the old handles no longer fit, the new corners are read from its points
+        f["points"].as_array_mut().unwrap().iter_mut().for_each(|p| p[0] = json!(p[0].as_f64().unwrap() + 50.0));
+        assert_eq!(handles(&keyboard(), &f)[0], [950.0, 480.0]);
+        assert!(!put(&keyboard(), &mut f, &corners[..3]));
+        let ring = PcLight { grid: None, leds: 5, header: true, ..keyboard() };
+        let mut f = fixture(&ring, 0);
+        assert!(put(&ring, &mut f, &[[10.0, 10.0], [30.0, 50.0]]));
+        assert_eq!(handles(&ring, &f), [[10.0, 10.0], [30.0, 50.0]]);
+        let strip = PcLight { header: false, ..ring };
+        let mut f = fixture(&strip, 0);
+        assert!(put(&strip, &mut f, &[[0.0, 100.0], [0.0, 0.0], [200.0, 0.0], [200.0, 100.0]]));
+        assert_eq!(fixture_bulbs(&f).unwrap().0.len(), 5);
     }
 
     #[test]

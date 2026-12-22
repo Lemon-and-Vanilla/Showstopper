@@ -126,7 +126,7 @@ pub fn door(app: &App) -> String {
         Some(_) => ("5".to_string(), NO_SERVER),
         None => ("5".to_string(), "No server address yet. Add it under Gaming modes."),
     };
-    format!("<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=\"{refresh}\"><title>House · Showstopper</title><body style=\"font:18px 'Segoe UI';background:#0f1218;color:#e8eaf0;padding:3rem\"><p>{words}</p><p><a style=color:#8ab4ff href=/pc>Back to Gaming</a></p>")
+    format!("<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=\"{refresh}\"><title>House · Showstopper</title><body style=\"font:18px 'Segoe UI';background:#0f1218;color:#e8eaf0;padding:3rem\"><p>{words}</p><p><a style=color:#8ab4ff href=/setup>Back to Gaming</a></p>")
 }
 
 fn settings(app: &App) -> Value {
@@ -156,7 +156,6 @@ fn set_leds(app: &App, id: &str, leds: u64) {
         store.data["settings"]["zones"] = json!(Map::new());
     }
     store.data["settings"]["zones"][id] = json!(light.leds);
-    let fresh = lights::fixture(&light, 0);
     if light.leds == 0 {
         // switched off: off the drawing too, and placed afresh if switched on again
         if let Some(a) = store.data["layout"]["fixtures"].as_array_mut() {
@@ -167,19 +166,10 @@ fn set_leds(app: &App, id: &str, leds: u64) {
         }
     }
     for f in store.data["layout"]["fixtures"].as_array_mut().into_iter().flatten().filter(|f| f["deviceId"] == id && light.leds > 0) {
-        // keep where it was put; only its bulbs change (the ring is rebuilt around the old middle)
-        let middle = |f: &Value| {
-            let p: Vec<(f64, f64)> = f["points"].as_array().into_iter().flatten().filter_map(|p| Some((p[0].as_f64()?, p[1].as_f64()?))).collect();
-            let n = p.len().max(1) as f64;
-            (p.iter().map(|p| p.0).sum::<f64>() / n, p.iter().map(|p| p.1).sum::<f64>() / n)
-        };
-        let (old, new) = (middle(f), middle(&fresh));
-        let moved: Vec<Value> = fresh["points"].as_array().unwrap().iter()
-            .map(|p| json!([(p[0].as_f64().unwrap() + old.0 - new.0).round(), (p[1].as_f64().unwrap() + old.1 - new.1).round()]))
-            .collect();
-        f["count"] = fresh["count"].clone();
-        f["segCounts"] = fresh["segCounts"].clone();
-        f["points"] = json!(moved);
+        let place = lights::handles(&light, f); // it stays where it was put; only its bulbs change
+        if !lights::put(&light, f, &place) {
+            *f = lights::fixture(&light, 0);
+        }
     }
     let _ = store.save();
     drop(store);
@@ -230,6 +220,52 @@ fn copy_show(app: &App, base: &str, id: &str) -> Option<()> {
     store.save().ok()
 }
 
+fn drawn(l: &lights::PcLight, f: &Value) -> Value {
+    let bulbs: Vec<[f64; 2]> = showstopper_engine::geom::fixture_bulbs(f).map(|(p, _)| p.iter().map(|b| [b.0, b.1]).collect()).unwrap_or_default();
+    let shape = match l.shape() {
+        lights::Shape::Grid(..) => "grid",
+        lights::Shape::Ring => "ring",
+        lights::Shape::Strip => "strip",
+    };
+    json!({"id": f["id"], "light": l.id, "name": l.name, "shape": shape, "handles": lights::handles(l, f), "bulbs": bulbs})
+}
+
+/// The photo page: the photo, and where every PC light is on it
+fn setup(app: &App) -> Value {
+    let all = lock(&app.state).lights.clone();
+    let mut store = lock(&app.store);
+    if web::place_new(&mut store, &all) {
+        let _ = store.save();
+    }
+    let layout = &store.data["layout"];
+    let on_it: Vec<Value> = layout["fixtures"].as_array().into_iter().flatten()
+        .filter_map(|f| Some(drawn(all.iter().find(|l| f["deviceId"] == l.id.as_str())?, f)))
+        .collect();
+    json!({"photo": layout["background"], "lights": on_it})
+}
+
+/// Move a light on the photo; only drawn, not kept, until "save" is sent with it
+fn place(app: &App, body: &Value) -> Reply {
+    let all = lock(&app.state).lights.clone();
+    let corners: Option<Vec<[f64; 2]>> = body["handles"].as_array().into_iter().flatten().map(|p| Some([p[0].as_f64()?, p[1].as_f64()?])).collect();
+    let mut store = lock(&app.store);
+    let found = store.data["layout"]["fixtures"].as_array_mut().into_iter().flatten().find(|f| f["id"] == body["id"]);
+    let (Some(f), Some(corners)) = (found, corners) else { return reply(404, json!({"error": "That light isn't on the photo."})) };
+    let Some(l) = all.iter().find(|l| f["deviceId"] == l.id.as_str()) else { return reply(404, json!({"error": "That light isn't connected."})) };
+    let mut moved = f.clone();
+    if !lights::put(l, &mut moved, &corners) {
+        return reply(400, json!({"error": "The light can't go there."}));
+    }
+    let shown = drawn(l, &moved);
+    if body["save"] == true {
+        *f = moved;
+        if store.save().is_err() {
+            return reply(500, json!({"error": "Couldn't save on this PC."}));
+        }
+    }
+    reply(200, shown)
+}
+
 fn reply(status: u16, v: Value) -> Reply {
     Reply { status, kind: "application/json", body: v.to_string().into_bytes() }
 }
@@ -261,6 +297,8 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
             }
             reply(200, settings(app))
         }
+        ("GET", ["setup"]) => reply(200, setup(app)),
+        ("POST", ["place"]) => place(app, body),
         ("GET", ["house", "shows"]) => match base.and_then(|b| get(&b, "/api/shows")) {
             Some(list) => reply(200, list),
             None => reply(502, json!({"error": NO_SERVER})),

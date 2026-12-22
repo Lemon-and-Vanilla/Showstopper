@@ -15,6 +15,7 @@ use std::time::Instant;
 pub const PORT: u16 = 8377;
 static SCREENS: Dir = include_dir!("$CARGO_MANIFEST_DIR/web-dist");
 const PC_PAGE: &str = include_str!("../ui/pc.html");
+const SETUP_PAGE: &str = include_str!("../ui/setup.html");
 const PC_HOOK: &str = include_str!("../ui/hook.js");
 
 pub struct Reply {
@@ -500,6 +501,7 @@ pub fn handle(app: &Arc<App>, method: &str, url: &str, body: &[u8]) -> Reply {
         },
         ["media", name] if method == "GET" => media(&lock(&app.store), name),
         ["pc"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: PC_PAGE.into() },
+        ["setup"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: SETUP_PAGE.into() },
         ["pc", "house"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: house::door(app).into() },
         ["pc-hook.js"] if method == "GET" => Reply { status: 200, kind: kind_of("x.js"), body: PC_HOOK.into() },
         _ if method == "GET" => {

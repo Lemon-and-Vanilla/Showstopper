@@ -48,7 +48,7 @@ fn main() {
             let handle = t.handle().clone();
             let _ = app.show_window.set(Box::new(move || {
                 let h = handle.clone();
-                let _ = handle.run_on_main_thread(move || open(&h, "/pc"));
+                let _ = handle.run_on_main_thread(move || open(&h, "/setup"));
             }));
             let item = |id: &str, text: &str| MenuItem::with_id(t, id, text, true, None::<&str>);
             let menu = Menu::with_items(t, &[&item("open", "Gaming")?, &item("house", "House")?, &item("quit", "Quit")?])?;
@@ -58,19 +58,19 @@ fn main() {
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|h, e| match e.id().as_ref() {
-                    "open" => open(h, "/pc"),
+                    "open" => open(h, "/setup"),
                     "house" => open(h, "/pc/house"),
                     "quit" => h.exit(0),
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, e| {
                     if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
-                        open(tray.app_handle(), "/pc");
+                        open(tray.app_handle(), "/setup");
                     }
                 })
                 .build(t)?;
             if !hidden {
-                open(t.handle(), "/pc");
+                open(t.handle(), "/setup");
             }
             Ok(())
         })

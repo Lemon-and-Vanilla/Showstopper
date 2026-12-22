@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My setup · Showstopper</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/pc-hook.js"></script>
+<style>
+  main { display: flex; min-width: 0; min-height: 0; overflow: auto; line-height: 1.5; }
+  .stage { flex: 1 1 30rem; min-width: 0; padding: 20px 24px; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .top h1 { margin: 0 auto 0 0; }
+  main button, .file { font: inherit; background: var(--field); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; min-height: 36px; padding: 0 14px; cursor: pointer; display: inline-flex; align-items: center; }
+  main button:hover, .file:hover { background: var(--hover); }
+  main button[aria-pressed=true] { background: #8ab4ff; color: #0b0d10; font-weight: 600; }
+  main button:focus-visible, .file:focus-within, svg [tabindex]:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+  .file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  svg.photo { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; user-select: none; }
+  svg image { filter: saturate(.3) brightness(.62); }
+  .glow { mix-blend-mode: screen; pointer-events: none; }
+  .hit { fill: transparent; stroke: transparent; cursor: pointer; }
+  .hit:hover, .hit.on, .moving .hit { stroke: #fff; stroke-opacity: .75; }
+  .hit.wide { fill: none; stroke-width: 26; stroke-linejoin: round; stroke-linecap: round; pointer-events: stroke; }
+  .hit.wide:hover, .hit.wide.on, .moving .hit.wide { stroke-opacity: .22; }
+  .moving .hit { cursor: move; touch-action: none; }
+  .dot { fill: #8ab4ff; stroke: #0b0d10; stroke-width: 2; cursor: grab; touch-action: none; }
+  .panel { flex: 0 0 280px; border-left: 1px solid var(--line); background: var(--panel); padding: 20px; }
+  .panel h2 { margin: 0 0 12px; font-size: 1.1rem; }
+  .panel label { display: block; margin: 16px 0 6px; }
+  .panel input[type=range] { width: 100%; }
+  .panel input[type=number] { width: 6rem; font: inherit; background: var(--field); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  .colors { display: flex; flex-wrap: wrap; gap: 8px; }
+  .colors button { width: 36px; min-height: 36px; padding: 0; border-radius: 50%; }
+  .colors input { width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+  .note { color: var(--ink2); }
+  @media (max-width: 900px) { main { flex-direction: column; } .panel { flex: none; border-left: 0; border-top: 1px solid var(--line); } .stage { flex: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side" id="side"><div class="brand"><span class="logo"></span><span>Showstopper</span></div></aside>
+<main>
+<section class="stage">
+  <div class="top">
+    <h1>My setup</h1>
+    <button id="move" aria-pressed="false">Move lights</button>
+    <label class="file"><span id="photoText">Add a photo</span><input id="photo" type="file" accept="image/*"></label>
+  </div>
+  <svg class="photo" id="svg" viewBox="0 0 1600 900" role="group" aria-label="Your setup"></svg>
+  <p class="note" id="hint" role="status"></p>
+</section>
+<section class="panel" id="panel" aria-label="The light you picked"></section>
+</main>
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const SWATCHES = [["Red", "#ff0000"], ["Orange", "#ff5a00"], ["Amber", "#ff8c32"], ["Green", "#00ff28"], ["Cyan", "#00ffd0"], ["Blue", "#0050ff"], ["Purple", "#8000ff"], ["Pink", "#ff0080"], ["White", "#ffffff"]];
+const svg = $("#svg"), svgNS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs = {}, ...kids) => { const e = document.createElementNS(svgNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.append(...kids); return e; };
+const html = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+async function api(path, body) {
+  const r = await fetch("/api/" + path, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+const say = (words) => { $("#hint").textContent = words; };
+const fail = (e) => say(e.message);
+
+let lights = [], states = {}, settings = {}, picked = null, moving = false, photo = null;
+const parts = {}; // light on the photo -> its drawn pieces
+
+const corners = (l) => l.shape === "grid" ? [0, 1, 3, 2].map((i) => l.handles[i]) : l.handles;
+function outline(l) {
+  if (l.shape === "ring") {
+    const [[a, b], [c, d]] = l.handles;
+    return el("ellipse", { cx: (a + c) / 2, cy: (b + d) / 2, rx: Math.abs(c - a) / 2 + 8, ry: Math.abs(d - b) / 2 + 8, class: "hit" });
+  }
+  const points = corners(l).map((p) => p.join()).join(" ");
+  return l.shape === "grid" ? el("polygon", { points, class: "hit" }) : el("polyline", { points, class: "hit wide" });
+}
+/** Room between two bulbs, so they are drawn as big as the light is */
+function gap(l) {
+  const d = l.bulbs.slice(1).map((b, i) => Math.hypot(b[0] - l.bulbs[i][0], b[1] - l.bulbs[i][1])).sort((a, b) => a - b);
+  return d[d.length >> 1] || 10;
+}
+function draw() {
+  svg.replaceChildren(el("defs", {},
+    el("filter", { id: "soft", x: "-50%", y: "-50%", width: "200%", height: "200%" }, el("feGaussianBlur", { stdDeviation: 5 })),
+    el("filter", { id: "wall", x: "-100%", y: "-100%", width: "300%", height: "300%" }, el("feGaussianBlur", { stdDeviation: 26 }))));
+  if (photo) svg.append(el("image", { href: photo, width: 1600, height: 900, preserveAspectRatio: "xMidYMid meet" }));
+  svg.classList.toggle("moving", moving);
+  for (const l of lights) {
+    const strip = l.shape === "strip", r = strip ? Math.max(gap(l) * .6, 14) : Math.max(gap(l) * .5, 3);
+    const dots = (k) => l.bulbs.map(([cx, cy]) => el("circle", { cx, cy, r: r * k, fill: "#000" }));
+    const layers = strip ? [el("g", { class: "glow", filter: "url(#wall)" }, ...dots(1.9))]
+      : [el("g", { class: "glow", filter: "url(#soft)" }, ...dots(1.7)), el("g", { class: "glow" }, ...dots(.7))];
+    const hit = outline(l);
+    hit.setAttribute("tabindex", 0);
+    hit.setAttribute("role", "button");
+    hit.setAttribute("aria-label", l.name);
+    hit.classList.toggle("on", picked === l.id);
+    hit.append(el("title", {}, l.name));
+    hit.onclick = () => pick(l.id);
+    svg.append(...layers, hit);
+    parts[l.id] = layers;
+    if (!moving) { hit.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(l.id); } }; continue; }
+    draggable(hit, l, () => true);
+    if (picked === l.id) l.handles.forEach(([cx, cy], i) => {
+      const dot = el("circle", { cx, cy, r: 11, class: "dot", tabindex: 0, role: "button", "aria-label": `Corner ${i + 1} of ${l.name}` });
+      draggable(dot, l, (n) => n === i);
+      svg.append(dot);
+    });
+  }
+  paint();
+}
+/** Drag (or arrow keys) moves the handles `which` says; the program works out where the bulbs go */
+function draggable(node, l, which) {
+  const at = (e) => new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  const shift = (from, dx, dy) => from.map((p, i) => which(i) ? [Math.round(p[0] + dx), Math.round(p[1] + dy)] : p);
+  const send = async (handles, save) => Object.assign(l, await api("pc/place", { id: l.id, handles, save }));
+  node.onpointerdown = (e) => {
+    e.preventDefault();
+    const start = at(e), from = l.handles;
+    let busy = false, moved = false;
+    const go = (ev) => { const p = at(ev); return shift(from, p.x - start.x, p.y - start.y); };
+    const onMove = (ev) => {
+      moved = true;
+      if (busy) return;
+      busy = true;
+      send(go(ev), false).then(draw, fail).finally(() => { busy = false; });
+    };
+    const end = (ev) => {
+      removeEventListener("pointermove", onMove); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+      if (!moved) return pick(l.id);
+      picked = l.id;
+      send(go(ev), true).then(() => { draw(); panel(); }, fail);
+    };
+    addEventListener("pointermove", onMove); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+  };
+  node.onkeydown = (e) => {
+    const d = { ArrowLeft: [-4, 0], ArrowRight: [4, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key];
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(l.id); }
+    if (!d) return;
+    e.preventDefault();
+    const name = node.getAttribute("aria-label");
+    send(shift(l.handles, ...d), true).then(() => { draw(); svg.querySelector(`[aria-label="${name}"]`)?.focus(); }, fail);
+  };
+}
+
+let frame = {};
+function paint() {
+  for (const l of lights) {
+    const px = frame[l.id] || "";
+    for (const layer of parts[l.id] || []) {
+      [...layer.children].forEach((c, i) => {
+        const color = "#" + (px.slice(i * 6, i * 6 + 6) || "000000");
+        if (c.getAttribute("fill") !== color) c.setAttribute("fill", color);
+      });
+    }
+  }
+}
+
+function pick(id) { picked = id; draw(); panel(); }
+const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+function panel() {
+  const l = lights.find((x) => x.id === picked), box = $("#panel");
+  const ids = l ? [l.light] : lights.map((x) => x.light), st = states[ids[0]];
+  if (!st) return box.replaceChildren(html("p", { className: "note", textContent: "No lights found yet. Is OpenRGB running?" }));
+  const set = (cmd) => api("control", { ids, ...cmd }).then((s) => { Object.assign(states, s); panel(); }, fail);
+  const on = ids.some((i) => states[i]?.on);
+  const color = html("input", { type: "color", value: hex(st.color), title: "Any color" });
+  color.setAttribute("aria-label", "Any color");
+  color.onchange = () => set({ color: [1, 3, 5].map((i) => parseInt(color.value.slice(i, i + 2), 16)) });
+  const bright = html("input", { type: "range", min: 1, max: 100, value: st.brightness, id: "bright" });
+  bright.onchange = () => set({ brightness: +bright.value });
+  const power = html("button", { textContent: on ? "Turn off" : "Turn on", onclick: () => set({ on: !on }) });
+  const swatches = SWATCHES.map(([name, value]) => {
+    const b = html("button", { title: name, onclick: () => set({ color: [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16)) }) });
+    b.style.background = value;
+    b.setAttribute("aria-label", name);
+    return b;
+  });
+  const extra = [];
+  const header = l && settings.headers?.find((h) => h.id === l.light);
+  if (header) {
+    const n = html("input", { type: "number", id: "leds", min: 0, max: header.max, value: header.leds });
+    n.onchange = () => api("pc/settings", { light: l.light, leds: +n.value }).then(load, fail);
+    extra.push(html("label", { htmlFor: "leds", textContent: "Number of lights on it" }), n);
+  }
+  const busy = { screen: "Immersive mode is on", music: "Music lights are on" }[settings.mode] || (settings.playing && "A show is playing");
+  if (busy) extra.push(html("p", { className: "note" }, `${busy}. The color you pick here shows when it's off. `, html("a", { href: "/pc", textContent: "Modes" })));
+  if (st.online === false) extra.push(html("p", { className: "note", textContent: "This light isn't answering." }));
+  box.replaceChildren(html("h2", { textContent: l ? l.name : "All lights" }), power,
+    html("label", { textContent: "Color" }), html("div", { className: "colors" }, ...swatches, color),
+    html("label", { htmlFor: "bright", textContent: "Brightness" }), bright, ...extra,
+    ...(l ? [html("p", {}, html("button", { textContent: "All lights", onclick: () => pick(null) }))] : []));
+}
+
+function hint() {
+  say(moving ? "Drag a light to move it. Click one to get blue dots, then drag the dots to fit it. Arrow keys work too."
+    : lights.length ? "Click a light to change it." : "");
+}
+$("#move").onclick = () => { moving = !moving; $("#move").setAttribute("aria-pressed", moving); $("#move").textContent = moving ? "Done moving" : "Move lights"; draw(); hint(); };
+$("#photo").onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const pic = await createImageBitmap(file), k = Math.min(1, 1920 / pic.width, 1920 / pic.height);
+    const c = Object.assign(document.createElement("canvas"), { width: Math.round(pic.width * k), height: Math.round(pic.height * k) });
+    c.getContext("2d").drawImage(pic, 0, 0, c.width, c.height);
+    await api("layout/background", { data: c.toDataURL("image/jpeg", .88), view: "front" });
+    await load();
+  } catch (err) { say(err.name === "InvalidStateError" ? "That picture can't be read. Try a JPG or PNG." : err.message); }
+};
+
+async function load() {
+  const [s, st, se] = await Promise.all([api("pc/setup"), api("states"), api("pc/settings")]);
+  ({ photo, lights } = s); states = st; settings = se;
+  $("#photoText").textContent = photo ? "Change photo" : "Add a photo";
+  if (!lights.some((l) => l.id === picked)) picked = null;
+  draw(); panel(); hint();
+}
+// lights that turn up later (OpenRGB still starting) and mode changes made elsewhere
+async function check() {
+  const [st, se] = await Promise.all([api("states"), api("pc/settings")]);
+  const same = JSON.stringify([st, se.mode, se.playing]) === JSON.stringify([states, settings.mode, settings.playing]);
+  if (Object.keys(st).join() !== Object.keys(states).join()) return load();
+  states = st; settings = se;
+  if (!same && !$("#panel").contains(document.activeElement)) panel();
+}
+async function live() {
+  if (!document.hidden) {
+    try { frame = (await api("live")).frame; paint(); } catch { /* the program is restarting: the next one may work */ }
+  }
+  setTimeout(live, 80);
+}
+load().catch(fail);
+live();
+setInterval(() => check().catch(() => {}), 3000);
+</script>
+</body>
+</html>
