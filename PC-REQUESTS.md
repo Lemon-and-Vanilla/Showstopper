@@ -22,15 +22,16 @@ The list was only read. **No light was changed, so nothing here is proven to lig
 | Motherboard header `JRAINBOW2` | yes | 0: size not set (up to 240) | yes |
 | SteelSeries Apex 7 | yes | 1 zone, 112 LEDs, 6 x 22 key grid | yes (OpenRGB reads its firmware as "Unsupported protocol") |
 | Glorious Model O | yes | 1 zone, 1 LED (the whole mouse is one color) | **no**, see below |
-| Graphics card (Gigabyte RTX 3070), not on the list | yes | 1 zone, 1 LED | yes |
+| Graphics card (Gigabyte RTX 3070), not on the brief's list | yes | 1 zone, 1 LED | yes |
 | GMMK 3 | no | | Windows doesn't see it plugged in |
 | Nollie 8 | no | | not arrived |
 | Govee monitor backlight | no | | expected: Govee's LAN API, not tried yet |
 
 ### Open points
 
-- **Model O and "never save to the device".** Read from OpenRGB's source (master branch, not tested on the mouse):
-  its Sinowealth mouse driver has no Direct mode, and every mode is marked "saved automatically". So a color sent to
+- **Model O and "never save to the device".** The installed OpenRGB marks all 10 of the mouse's modes
+  "saved automatically". Not tested on the mouse. Its source (master branch) agrees:
+  its Sinowealth mouse driver has no Direct mode. So a color sent to
   this mouse may be written into its memory, and a show would do that many times a second. **Send it nothing until the
   owner decides.**
 - **Motherboard:** use only Direct mode. Some of the board's other modes set its "save to flash" flag.
