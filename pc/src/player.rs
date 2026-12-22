@@ -178,6 +178,28 @@ impl App {
                 changed = true;
             }
         }
+        // a header switched off here: black it out, then give it no length
+        for (id, _, leds, _) in lights::headers(&devices, &counts) {
+            if leds > 0 || !counts.contains_key(&id) {
+                continue;
+            }
+            for d in &devices {
+                let on = lights::headers(std::slice::from_ref(d), &Default::default());
+                for (zi, z) in d.zones.iter().enumerate().filter(|(_, z)| z.max > z.min && z.count > 0) {
+                    if !on.iter().any(|h| h.0 == id && h.1 == lights::header_name(z)) {
+                        continue;
+                    }
+                    client.go_direct(d)?;
+                    let start: usize = d.zones[..zi].iter().map(|z| z.count).sum();
+                    let mut out = d.colors.clone();
+                    out.iter_mut().skip(start).take(z.count).for_each(|c| *c = [0; 3]);
+                    client.paint(d, &out)?;
+                    std::thread::sleep(Duration::from_millis(200));
+                    client.resize(d, zi, 0)?;
+                    changed = true;
+                }
+            }
+        }
         if changed {
             std::thread::sleep(Duration::from_millis(700));
             devices = client.devices()?;

@@ -213,7 +213,8 @@ impl Client {
         Ok(self.changed)
     }
 
-    /// How many LEDs a header drives (an OpenRGB setting; nothing is written to the device)
+    /// How many LEDs a header drives. In OpenRGB's MSI driver this only sets a count in memory and reads the board's
+    /// mode (read from source, not traced to the bytes on the wire).
     pub fn resize(&mut self, d: &Device, zone: usize, leds: usize) -> io::Result<()> {
         let mut data = (zone as i32).to_le_bytes().to_vec();
         data.extend((leds as i32).to_le_bytes());

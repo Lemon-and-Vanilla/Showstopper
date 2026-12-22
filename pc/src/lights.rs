@@ -39,7 +39,7 @@ fn header_id(z: &Zone) -> String {
     format!("pc-{}", slug(&z.name))
 }
 
-fn header_name(z: &Zone) -> String {
+pub fn header_name(z: &Zone) -> String {
     if z.name == "JRAINBOW1" { "CPU fan".into() } else { z.name.clone() }
 }
 

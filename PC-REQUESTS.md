@@ -68,5 +68,8 @@ Requests, most important first:
 3. **`web/`:** a light of kind `pc` is labelled "Govee"; and a link to `/pc` (PC settings) in the sidebar would help
    (the tray menu has one now).
 
+Checked on the PC: header resizing (`orgb::resize`) calls no save in OpenRGB's MSI driver as far as its source was read
+(the lowest-level calls were not read).
+
 Engine: no changes needed; `golden` also passes with the app's own lockfile (5391 frames, 0 different).
 My commits use the same neutral author as the rest of the repo.
