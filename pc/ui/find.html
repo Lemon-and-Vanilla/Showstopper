@@ -34,6 +34,7 @@ const tryIt = (id, how) => api("pc/devices", { id, test: how }).then(take);
 
 function card(id, name, note, ...more) {
   const l = lights.find((x) => x.id === id), on = test?.id === id, c = html("section", { className: on ? "card find on" : "card find" });
+  if (l) c.dataset.light = id;
   if (l) c.append(moving(html("canvas", { ariaHidden: "true" }), (cv) => { const got = penOf(cv), px = frame[id] || ""; if (got) drawDevice(got[0], l, (b) => "#" + (px.slice(b.i * 6, b.i * 6 + 6) || "000000"), [6, 6, got[1] - 12, got[2] - 12]); }));
   c.append(html("b", { className: "label", textContent: name }), html("p", { className: "note", textContent: note }));
   if (l) {
@@ -95,6 +96,7 @@ async function load() {
 }
 $("#stop").onclick = () => tryIt(test.id, false).catch(fail);
 load().catch(fail);
+addEventListener("pc-changed", () => load().catch(() => {}));
 watchLights((f) => { frame = f; });
 setInterval(() => { if (document.activeElement?.tagName !== "INPUT") load().catch(() => {}); }, 3000);
 </script>

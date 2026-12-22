@@ -31,6 +31,8 @@ fn open(handle: &AppHandle, path: &str) {
 fn menu(h: &AppHandle, app: &App) -> tauri::Result<Menu<tauri::Wry>> {
     let item = |id: &str, text: &str| MenuItem::with_id(h, id, text, true, None::<&str>);
     let menu = Menu::with_items(h, &[&item("open", "Gaming")?, &item("house", "House")?])?;
+    let modes = Submenu::with_items(h, "Mode", true, &[&item("mode:off", "Your colors")?, &item("mode:screen", "Immersive")?, &item("mode:music", "Music")?])?;
+    menu.append(&modes)?;
     let saved = looks::names(&lock(&app.store));
     if !saved.is_empty() {
         let sub = Submenu::new(h, "Looks", true)?;
@@ -113,6 +115,8 @@ fn main() {
                     id => {
                         if let Some(look) = id.strip_prefix("look:") {
                             looks::use_look(&picked, look);
+                        } else if let Some(mode) = id.strip_prefix("mode:") {
+                            web::set_mode(&picked, mode);
                         }
                     }
                 })

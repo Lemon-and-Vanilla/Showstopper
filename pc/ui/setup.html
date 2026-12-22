@@ -67,6 +67,7 @@ function redraw() {
     hit.setAttribute("role", "button");
     hit.setAttribute("aria-label", l.name);
     hit.setAttribute("data-key", l.id);
+    hit.dataset.light = l.light;
     hit.classList.toggle("on", picked === l.id);
     hit.append(el("title", {}, l.name));
     hit.onclick = () => pick(l.id);
@@ -261,6 +262,7 @@ async function check() {
 }
 load().catch(fail);
 watchLights((f) => { frame = f; paint(); });
+addEventListener("pc-changed", () => check().catch(() => {}));
 setInterval(() => check().catch(() => {}), 3000);
 </script>
 </body>

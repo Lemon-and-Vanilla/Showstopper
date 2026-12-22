@@ -128,8 +128,8 @@ function showSaved(s) {
       : k.mode === "music" ? drawDesk(cv, lights, (l, b) => fromFilm("look:" + (k.idle[l.id]?.music || l.music), l, b, t)) : SCENES[k.mode]?.(cv, t);
     const card = pickCard("saved " + k.id, k.name, mode, scene, false, () => (k.mode === "off" || !last.playing || confirm("This will stop the show.")) && pc("looks/" + k.id, {}).then((x) => { show(x); tell(`${k.name} is on.`); return pc("devices").then(showLooks); }).catch(fail));
     card.removeAttribute("aria-pressed");
-    return html("div", {}, card, html("div", { className: "row", style: "margin-top:6px" }, button("rename " + k.id, "Rename", async () => { const name = await askName("Rename this look", k.name); if (name) put1({ rename: k.id, name }); }),
-      button("remove " + k.id, "Remove", () => confirm(`Remove the look ${k.name}?`) && put1({ remove: k.id }))));
+    return put(html("div", {}, card, html("div", { className: "row", style: "margin-top:6px" }, button("rename " + k.id, "Rename", async () => { const name = await askName("Rename this look", k.name); if (name) put1({ rename: k.id, name }); }),
+      button("remove " + k.id, "Remove", () => confirm(`Remove the look ${k.name}?`) && put1({ remove: k.id })))), "saved row " + k.id, { "data-saved": k.name });
   })));
 }
 $("#saveLook").onclick = async () => { const name = await askName("Save the desk as a look"); if (name) pc("shelf", { kind: "looks", name }).then(showSaved, fail); };
@@ -159,6 +159,7 @@ $("#listShows").onclick = () => pc("house/shows").then((list) => {
 }, (e) => $("#shows").replaceChildren(html("li", { textContent: e.message })));
 const refresh = () => Promise.all([pc("settings").then(show), pc("devices").then(showLooks), pc("shelf").then(showSaved)]).catch((e) => { $("#status").textContent = e.message; });
 refresh();
+addEventListener("pc-changed", refresh);
 setInterval(refresh, 3000);
 </script>
 </body>

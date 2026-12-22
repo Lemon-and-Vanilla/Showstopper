@@ -292,6 +292,17 @@ board.onpointerdown = (e) => {
   dab(+i, ...spot(e));
   dragging((ev) => { for (const p of ev.getCoalescedEvents?.() ?? [ev]) { const k = under(p); if (k !== undefined) dab(+k, ...spot(p)); } }, saveDesign);
 };
+board.oncontextmenu = (e) => {
+  const l = light(), i = e.target.closest?.("[data-i]")?.dataset.i;
+  if (!l) return;
+  const c = i === undefined ? "" : live ? "#" + ((frame[l.id] || "").slice(i * 6, i * 6 + 6) || "000000") : l.px[i];
+  const paintIt = (which, color) => { ends = null; drawEnds(); fillWith(which, () => color); };
+  pcMenu(e, l.id, [
+    ...(c ? [{ title: l.keys?.[i] ? `Key ${l.keys[i]}` : `Light ${+i + 1}` }, { colors: [...SWATCHES.filter(([n]) => n !== "Sky"), ["Off", "#000000"]], go: (color) => paintIt([+i], color) },
+      { text: "Pick up its color", go: () => { brush = c; tool = "brush"; ends = null; drawEnds(); tab = "colors"; if (live) setLive(false); all(); } },
+      { text: "Fill everything with its color", go: () => paintIt(l.px.map((_, k) => k), c) }] : []),
+    { text: "Undo", off: !undo.length || live, go: () => step(undo, redo) }, { text: "Redo", off: !redo.length || live, go: () => step(redo, undo) }]);
+};
 board.onkeydown = (e) => {
   const at = shapes.findIndex((s) => s.shape === document.activeElement);
   if (at < 0) return;
@@ -343,7 +354,7 @@ function cards() {
   keepFocus($("#tabs"), () => $("#tabs").replaceChildren(...lights.map((x) => {
     const cv = moving(html("canvas", { ariaHidden: "true" }), (c) => { const got = penOf(c); if (got) { const now = frame[x.id] || ""; drawDevice(got[0], x, (b) => "#" + (now.slice(b.i * 6, b.i * 6 + 6) || "000000"), [6, 6, got[1] - 12, got[2] - 12]); } });
     const what = x.online === false ? "Not answering" : !x.on ? "Off" : `${drawingOf(x).bits.length} ${shapeWord[x.shape]}`;
-    return put(html("button", { type: "button", className: "dev", onclick: () => { history.replaceState(null, "", "#" + encodeURIComponent(x.id)); last = ""; load().catch(fail); } }, cv, html("b", { textContent: x.name }), html("small", { textContent: what })), "tab " + x.id, { "aria-pressed": x.id === id });
+    return put(html("button", { type: "button", className: "dev", onclick: () => { history.replaceState(null, "", "#" + encodeURIComponent(x.id)); last = ""; load().catch(fail); } }, cv, html("b", { textContent: x.name }), html("small", { textContent: what })), "tab " + x.id, { "aria-pressed": x.id === id, "data-light": x.id });
   })));
 }
 
@@ -381,8 +392,8 @@ const TABS = {
       const cv = moving(html("canvas", { ariaHidden: "true" }), (c) => { const got = penOf(c); if (got) { const on = drawnOn(d); drawDevice(got[0], on, (b) => on.px[b.i], [2, 2, got[1] - 4, got[2] - 4]); } });
       cv.style.height = "44px";
       const use = () => { const px = fitted(drawnOn(d), l); ends = null; drawEnds(); fillWith(l.px.map((_, i) => i), (i) => px[i]); };
-      return html("span", { className: "saved" }, put(html("button", { type: "button", className: "fx-card", title: d.name, onclick: use }, cv, html("span", { textContent: d.name })), "design " + d.id),
-        button("undesign " + d.id, "×", () => confirm(`Remove the saved design ${d.name}?`) && save({ kind: "designs", remove: d.id }), { "aria-label": `Remove ${d.name}`, title: "Remove" }, "x"));
+      return put(html("span", { className: "saved" }, put(html("button", { type: "button", className: "fx-card", title: d.name, onclick: use }, cv, html("span", { textContent: d.name })), "design " + d.id),
+        button("undesign " + d.id, "×", () => confirm(`Remove the saved design ${d.name}?`) && save({ kind: "designs", remove: d.id }), { "aria-label": `Remove ${d.name}`, title: "Remove" }, "x")), "own " + d.id, { "data-saved": d.name });
     });
     const bar = html("span", { className: "bar" });
     bar.style.background = barOf(grad.colors, grad.sharp);
@@ -588,6 +599,7 @@ addEventListener("hashchange", () => load().catch(fail));
 load().catch(fail);
 api("pc/shelf").then((s) => { shelf = s; panel(); }, fail);
 api("effects").then((e) => { effects = e.filter((x) => !x.id.startsWith("music_") && !["off", "paint", "solid"].includes(x.id)); panel(); }, fail);
+addEventListener("pc-changed", () => { if (!painting) load().catch(() => {}); });
 watchLights((f) => { frame = f; if (live) paint(); });
 // lights that turn up later, and changes made elsewhere
 setInterval(() => { if (!painting && !document.querySelector("dialog[open]") && !inUse()) load().catch(() => {}); }, 3000);

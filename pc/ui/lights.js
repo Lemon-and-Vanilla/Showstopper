@@ -90,7 +90,7 @@ function paletteGrid(key, value, mine, pick, drop) {
   };
   return html("div", { className: "pals" }, ...PALETTES.map(([name, colors]) => one(name, colors, name)), ...mine.map((p) => {
     const b = one(p.name, p.colors, p.id);
-    return drop ? html("span", { className: "saved" }, b, button("drop " + p.id, "×", () => drop(p), { "aria-label": `Remove ${p.name}`, title: "Remove" }, "x")) : b;
+    return drop ? put(html("span", { className: "saved" }, b, button("drop " + p.id, "×", () => drop(p), { "aria-label": `Remove ${p.name}`, title: "Remove" }, "x")), "own " + p.id, { "data-saved": p.name }) : b;
   }));
 }
 

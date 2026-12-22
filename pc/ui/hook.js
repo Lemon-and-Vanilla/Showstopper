@@ -21,6 +21,97 @@
     };
   }
 
+  // ---- the right-click menu, in place of the browser's own
+  const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const ask = async (path, body) => {
+    const r = await fetch("/api/" + path, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    return data;
+  };
+  let menu = null, came = null, turn = 0;
+  function close(back) {
+    if (!menu) return;
+    menu.remove();
+    menu = null;
+    if (back) came?.focus?.();
+  }
+  /** `items`: {title}, {line: true}, {text, go, on, off}, {colors: [[name, color]], go}, or {label, row: [[text, go, on]]}; empty ones are left out */
+  function openMenu(x, y, items) {
+    close();
+    came = document.activeElement;
+    const does = (go) => async () => {
+      close(true);
+      try { await go(); } catch (e) { alert(e.message); }
+      dispatchEvent(new Event("pc-changed"));
+    };
+    const entry = (props, on) => { const b = make("button", { type: "button", tabIndex: -1, ...props }); b.setAttribute("role", on === undefined ? "menuitem" : "menuitemradio"); if (on !== undefined) b.setAttribute("aria-checked", !!on); return b; };
+    menu = make("div", { className: "pc-menu" }, ...items.filter(Boolean).map((i) => {
+      if (i.line) return make("hr");
+      if (i.title) return make("div", { className: "t", textContent: i.title });
+      if (i.colors) return make("div", { className: "c" }, ...i.colors.map(([name, c]) => { const b = entry({ title: name, ariaLabel: name, onclick: does(() => i.go(c)) }); b.style.background = c; return b; }));
+      if (i.row) return make("div", { className: "r" }, make("span", { textContent: i.label }), ...i.row.map(([text, go, on]) => entry({ textContent: text, ariaLabel: `${i.label} ${text}`, onclick: does(go) }, !!on)));
+      return entry({ textContent: i.text, disabled: !!i.off, onclick: does(i.go) }, i.on);
+    }));
+    menu.setAttribute("role", "menu");
+    menu.oncontextmenu = (e) => e.preventDefault();
+    menu.onkeydown = (e) => {
+      const all = [...menu.querySelectorAll("button:not(:disabled)")], at = all.indexOf(document.activeElement);
+      const to = { ArrowDown: at + 1, ArrowRight: at + 1, ArrowUp: at < 0 ? -1 : at - 1, ArrowLeft: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
+      e.stopPropagation();
+      if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); close(true); }
+      if (to !== undefined) { e.preventDefault(); all.at(to % all.length)?.focus(); }
+    };
+    menu.tabIndex = -1;
+    document.body.append(menu);
+    const { width, height } = menu.getBoundingClientRect();
+    menu.style.left = Math.max(4, Math.min(x, innerWidth - width - 4)) + "px";
+    menu.style.top = Math.max(4, Math.min(y, innerHeight - height - 4)) + "px";
+    menu.focus();
+  }
+  addEventListener("pointerdown", (e) => { if (menu && !menu.contains(e.target)) close(); }, true);
+  addEventListener("scroll", (e) => { if (menu && !menu.contains(e.target)) close(); }, true);
+  addEventListener("blur", () => close());
+  addEventListener("resize", () => close());
+
+  const COLORS = [["Red", "#ff0000"], ["Orange", "#ff5a00"], ["Amber", "#ff8c32"], ["Yellow", "#ffd000"], ["Green", "#00ff28"], ["Cyan", "#00ffd0"], ["Blue", "#0030ff"], ["Purple", "#8000ff"], ["Pink", "#ff0080"], ["White", "#ffffff"]];
+  const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  const goTo = (href) => () => { location.href = href; };
+  const refresh = { text: "Refresh this page", go: () => location.reload() };
+  /** What can be done with one light, or with all of them when `id` is empty */
+  function lightItems(id, { lights, test }, states) {
+    const l = lights.find((x) => x.id === id), ids = l ? [id] : lights.map((x) => x.id);
+    if (!ids.length) return [];
+    const set = (cmd) => () => ask("control", { ids, ...cmd }), on = ids.some((i) => states[i]?.on), blinks = l && test?.id === id;
+    return [{ title: l ? l.name : "All lights" }, { text: on ? "Turn off" : "Turn on", go: set({ on: !on }) }, { colors: COLORS, go: (c) => set({ color: rgb(c) })() },
+      { label: "Brightness", row: [25, 50, 75, 100].map((v) => [`${v}%`, set({ brightness: v }), ids.every((i) => states[i]?.brightness === v)]) },
+      l?.fx && { text: "Stop its effect", go: () => ask("pc/devices", { id, fx: null }) },
+      l && { text: blinks ? "Stop blinking" : "Blink it", go: () => ask("pc/devices", { id, test: blinks ? false : "blink" }) },
+      l && !(location.pathname === "/devices" && decodeURIComponent(location.hash.slice(1)) === id) && { text: "Design it on Devices", go: goTo("/devices#" + encodeURIComponent(id)) }];
+  }
+  /** The page's own `items` first, then the light's, or what fits anywhere */
+  async function showMenu(e, id, items = []) {
+    e.preventDefault();
+    const { clientX: x, clientY: y } = e, mine = ++turn;
+    const got = await Promise.all([ask("pc/devices"), ask("states"), ask("pc/settings")]).catch(() => null);
+    if (mine !== turn) return; // another right-click came after it
+    if (!got) return openMenu(x, y, [...items, items.length && { line: true }, refresh]);
+    const [d, states, s] = got, light = lightItems(id, d, states);
+    const mode = (key, text) => ({ text, on: s.mode === key, go: () => { if (key === "off" || !s.playing || confirm("This will stop the show.")) return ask("pc/settings", { mode: key }); } });
+    openMenu(x, y, [...items, items.length && { line: true }, ...light, ...(id || items.length ? [] : [{ line: true }, { title: "Mode" }, mode("off", "Your colors"), mode("screen", "Immersive"), mode("music", "Music"), { line: true }, refresh])]);
+  }
+  window.pcMenu = showMenu;
+  addEventListener("contextmenu", (e) => {
+    // a page's own right-click comes first; typing and picked text keep cut, copy and paste
+    if (e.defaultPrevented || e.target.closest?.("textarea, [contenteditable], input:not([type=range], [type=color], [type=checkbox], [type=radio], [type=file])") || String(getSelection())) return;
+    if (!local) {
+      e.preventDefault();
+      return openMenu(e.clientX, e.clientY, [{ text: "Back", go: () => history.back() }, refresh, { line: true }, { text: "Go to Gaming", go: goTo(PC + "/setup") }]);
+    }
+    const saved = e.target.closest?.("[data-saved]"), own = saved ? [{ title: saved.dataset.saved }, ...[...saved.querySelectorAll("button")].map((b, i) => ({ text: i ? b.title || b.textContent : "Use it", go: () => b.click() }))] : [];
+    showMenu(e, saved ? undefined : e.target.closest?.("[data-light]")?.dataset.light, own);
+  });
+
   const icon = (d) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
   const ICONS = {
     house: "M4 11 12 4l8 7v9H4zM10 20v-5h4v5",
@@ -48,13 +139,30 @@
     .pc-switch button:hover { background: var(--hover); color: var(--ink) }
     .pc-switch button[aria-current] { background: var(--accent); color: var(--on-accent); font-weight: 600 }
     .rail .pc-switch { flex-direction: column; margin-inline: -4px; padding: 2px }
-    .rail .pc-switch button { flex-direction: column; gap: 0; height: 40px; flex: none; font-size: 9px }`;
+    .rail .pc-switch button { flex-direction: column; gap: 0; height: 40px; flex: none; font-size: 9px }
+    .pc-menu { position: fixed; z-index: 1000; min-width: 210px; max-height: calc(100vh - 8px); overflow: auto; padding: 5px; border: 1px solid var(--border-strong); border-radius: var(--r2);
+      background: var(--surface-2); color: var(--ink); font-size: 13px; box-shadow: 0 8px 28px #000a; outline: 0; user-select: none }
+    .pc-menu hr { margin: 5px 0; border: 0; border-top: 1px solid var(--line) }
+    .pc-menu .t { padding: 6px 10px 4px; color: var(--ink2); font-size: 12px; font-weight: 600 }
+    .pc-menu button { border: 0; border-radius: var(--r); background: none; color: inherit; font: inherit; cursor: pointer }
+    .pc-menu > button { display: block; width: 100%; padding: 7px 10px; text-align: left }
+    .pc-menu > button[aria-checked=true]::after { content: "✓"; float: right }
+    .pc-menu button:hover, .pc-menu button:focus { background: var(--surface-3); outline: 0 }
+    .pc-menu button:focus-visible { box-shadow: inset 0 0 0 2px var(--sel) }
+    .pc-menu button:disabled { color: var(--ink3); background: none; cursor: default }
+    .pc-menu .c { display: flex; gap: 5px; padding: 6px 10px }
+    .pc-menu .c button { width: 20px; height: 20px; padding: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px #fff4 }
+    .pc-menu .c button:hover, .pc-menu .c button:focus { box-shadow: 0 0 0 2px var(--surface-2), 0 0 0 4px var(--ink) }
+    .pc-menu .r { display: flex; align-items: center; gap: 2px; padding: 3px 4px 3px 10px }
+    .pc-menu .r span { flex: 1; margin-right: 10px }
+    .pc-menu .r button { padding: 4px 6px } .pc-menu .r button[aria-checked=true] { background: var(--accent); color: var(--on-accent) }`;
 
   addEventListener("DOMContentLoaded", () => {
-    const side = document.querySelector("#side");
-    if (!side) return;
     const style = document.createElement("style");
     style.textContent = CSS;
+    document.head.append(style);
+    const side = document.querySelector("#side");
+    if (!side) return;
     const toggle = document.createElement("div");
     toggle.className = "pc-switch";
     const house = button("", "house", "House", local ? "/pc/house" : "/");
@@ -62,7 +170,6 @@
     (local ? gaming : house).setAttribute("aria-current", "true");
     toggle.append(house, gaming);
     side.querySelector(".brand").after(toggle);
-    document.head.append(style);
     if (!local) return;
 
     // the gaming menu: the schedule and the home page belong to the house, so they are not in it
