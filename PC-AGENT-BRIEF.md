@@ -29,31 +29,31 @@ files it points to.
 - The owner keeps notes in an **Obsidian vault** on the PC. Ask where it is, and put a copy of each plain-words report
   there (a Showstopper folder, plain Markdown) as well as in the repo.
 - Plain words to the owner. Product questions to them, code questions decided yourself.
-- Commit to your own branch; the owner decides what is uploaded and merged.
+- Commit to your own branch, `windows-agent`; the owner decides what is merged into `main`.
 
-## First check: the engine on Windows
+## Where it stands (2026-12-21, evening)
 
-In `engine/`, run `cargo test --release`. The test `golden` draws about 5,400 frames of made-up shows and compares
-them with the colors today's server draws. On the server every color matches exactly. On Windows the math library is
-different, so a color may now and then be 1 out of 255 off; the test allows that and prints how often. Report the
-line it prints ("N frames compared; ...") to the owner and in `PC-REQUESTS.md`. If it fails, stop and report: the PC
-and the house would draw the same show differently.
+**Done on the PC:**
+- The engine check passed: 5,391 frames, 0 different. Run it again (`cargo test --release` in `engine/`) whenever
+  `engine/` changes, and stop and report if a frame differs.
+- The OpenRGB report. What it found is in `PC-REQUESTS.md`.
+- The first PC program, on the branch `windows-agent`. It connects to the beta as "Gaming PC".
 
-## First job (stage 7 prep)
+**Your three requests are done**, live on the beta (:8081) and described in `docs/PC-LINK.md` and `docs/SCREENS.md`.
+To use them:
+1. Merge `main` into your branch.
+2. Send `fixtures` (your drawn lights) in every hello. New lights then join the house in a set called "PC".
+3. Get a song's beats and loudness from `GET /api/pc/analysis/{id}`; fall back to `/api/shows/{id}/analysis` on a 404.
+4. Answer your own `/api/version` with `"pc": true` in it, so the screens show the PC settings link.
+5. For songs added on the PC, use `showstopper_engine::analysis`. It needs ffmpeg: ask the owner before installing it.
 
-Install nothing beyond OpenRGB. Run OpenRGB (as administrator once, for the motherboard) and report to the owner, in
-plain words: which of these it finds and can light, with how many zones and LEDs each:
+**Decided by the owner:** the Glorious Model O stays dark (it has no color command that doesn't save to the mouse).
+Send it nothing. When the Model O Eternal arrives they may try more with the old one.
 
-- the motherboard's RGB headers
-- SteelSeries Apex 7 keyboard
-- Glorious Model O mouse (Model O Eternal later)
-- GMMK 3 barebones keyboard
-- the Nollie 8 hub (6 fans, 1-2 strips), once it's arrived
-- the Govee monitor backlight (likely not through OpenRGB: Govee's LAN API, like the house's Govee lights)
+**Waiting on hardware:** the Nollie 8 hub, the GMMK 3 and the Model O Eternal.
+**Waiting on the owner:** a photo of the setup for the gaming tab, and whether SteelSeries GG gets in the way.
 
-Also note the Windows version, CPU and whether OpenRGB's SDK server (port 6742) runs.
-
-## Then (stage 6): the tray app
+## The tray app (stage 6)
 
 Tauri, starting with Windows, in the system tray, always on. It plays the PC set's shows with the engine, with the
 server off (it must work away from home). It reuses the server's web screens where it can. When the server is reachable
