@@ -39,7 +39,7 @@ fn main() {
     store.data["designs"] = json!((0..60).map(|i| json!({"id": i.to_string(), "name": "d", "shape": "grid", "px": px})).collect::<Vec<_>>());
     store.data["looks"] = json!((0..20).map(|i| json!({"id": i.to_string(), "name": "l", "mode": "off", "idle": {"pc-keyboard": {"px": px}}})).collect::<Vec<_>>());
     let app = Arc::new(App { store: Mutex::new(store), state: Default::default(), show_window: Default::default(), menu: Default::default() });
-    let (port, _rgb) = openrgb(vec![keyboard(), board(), mouse()]);
+    let (port, rgb) = openrgb(vec![keyboard(), board(), mouse()]);
     app.clone().run(port);
     while !lock(&app.state).connected || lock(&app.state).lights.len() < 2 {
         std::thread::sleep(Duration::from_millis(50));
@@ -53,6 +53,42 @@ fn main() {
     };
     assert!(lock(&app.state).lights.iter().any(|l| l.grid.is_some()), "the keyboard has its keys");
     api("GET", "/api/layout", Value::Null); // puts the lights on the desk
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|a| a == "soak") {
+        let minutes: u64 = args.get(2).and_then(|m| m.parse().ok()).unwrap_or(60);
+        let kinds = [json!({"kind": "flow"}), json!({"kind": "busy"}), json!({"kind": "show", "effect": "rainbow", "params": {}}), json!({"kind": "show", "effect": "fire", "params": {}})];
+        // no typing light: asking for the keys would take taps away from the copy that is in use
+        let (start, mut turn, mut cpu) = (Instant::now(), 0usize, used().0);
+        while start.elapsed().as_secs() < minutes * 60 {
+            turn += 1;
+            dress(json!({"px": px, "painted": turn % 5 == 0, "fx": kinds[turn % 4]}), if turn % 7 == 0 { json!({"on": true, "effect": "rainbow", "params": {"speed": turn % 9}}) } else { Value::Null });
+            for url in ["/api/pc/devices", "/api/pc/setup", "/api/live", "/api/pc/shelf"] {
+                assert_eq!(api("GET", url, Value::Null).status, 200, "{url}");
+            }
+            let _ = lock(&app.store).save();
+            let mut r = lock(&rgb);
+            if turn % 20 == 0 {
+                r.clients.drain(..).for_each(|c| { let _ = c.shutdown(std::net::Shutdown::Both); }); // OpenRGB restarts
+            } else if turn % 3 == 0 {
+                let mut order = r.devices.clone();
+                order.rotate_left(1);
+                r.shift(order);
+            }
+            assert!(!r.got.iter().any(|g| g.1 == "Mouse" && g.0 >= 1000), "the mouse was sent something");
+            let painted = r.colors_for("Keyboard");
+            r.got.clear();
+            r.clients.retain(|c| c.peer_addr().is_ok());
+            drop(r);
+            if turn % 120 == 1 {
+                let (c, mb) = used();
+                println!("{:>4} min: {mb} MB, {:.1} s of processor time since the last line, {painted} keyboard pictures in the last 3 s", start.elapsed().as_secs() / 60, (c - cpu) as f64 / 1e3);
+                cpu = c;
+            }
+            std::thread::sleep(Duration::from_secs(3));
+        }
+        let _ = std::fs::remove_dir_all(dir);
+        return;
+    }
     println!("| What | Middle | From to |\n|---|---|---|");
     let looks = [
         ("a design", json!({"px": px, "painted": true}), Value::Null),
@@ -86,6 +122,18 @@ fn main() {
     }
     let runs = (0..ROUNDS * 3).map(|_| { let t = Instant::now(); let _ = lock(&app.store).save(); t.elapsed().as_secs_f64() * 1e3 }).collect();
     say("Saving the settings", "ms", runs);
+    let runs = (0..ROUNDS).map(|_| { let t = Instant::now(); showstopper_pc::music::playing(); t.elapsed().as_secs_f64() * 1e3 }).collect();
+    say("Asking whether there's sound (once a second, only when nobody is there)", "ms", runs);
+    // it looks at the real screen, keeps 48 x 27 averaged colors in memory for a moment, and lights nothing
+    let screen = showstopper_pc::follow::Follow::start();
+    std::thread::sleep(Duration::from_secs(1));
+    let runs = (0..3).map(|_| {
+        let before = used().0;
+        std::thread::sleep(Duration::from_secs(5));
+        (used().0 - before) as f64 / 50.0
+    }).collect();
+    say("Immersive mode, watching the screen", "% of one core", runs);
+    drop(screen);
     println!("\nMemory: {} MB", used().1);
     let _ = std::fs::remove_dir_all(dir);
 }
