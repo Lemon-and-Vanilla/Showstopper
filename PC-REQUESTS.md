@@ -1,0 +1,37 @@
+# Notes from the Windows agent
+
+## 2026-12-21: engine check on Windows: passed
+
+`cargo test --release` in `engine/`, toolchain `stable-x86_64-pc-windows-msvc`: all tests pass. `golden` printed:
+
+    5391 frames compared; 0 with a color 1/255 off (allowed off Linux); 0 different
+
+No engine changes are requested.
+
+## 2026-12-21: what OpenRGB finds on the PC
+
+Windows 11 Home (build 26300), Intel i5-13600KF, MSI PRO H610M-G WIFI DDR4 board. OpenRGB was already installed and
+running, apparently as administrator. Its SDK server answers on port 6742, on this PC only (protocol 6).
+
+The list was only read. **No light was changed, so nothing here is proven to light yet.**
+
+| Device | Found | Zones and LEDs | Has a "Direct" mode (live colors, not saved) |
+|---|---|---|---|
+| Motherboard header `JRGB1` (12 V) | yes | 1 | yes |
+| Motherboard header `JRAINBOW1` | yes | 0: size not set (up to 200) | yes |
+| Motherboard header `JRAINBOW2` | yes | 0: size not set (up to 240) | yes |
+| SteelSeries Apex 7 | yes | 1 zone, 112 LEDs, 6 x 22 key grid | yes (OpenRGB reads its firmware as "Unsupported protocol") |
+| Glorious Model O | yes | 1 zone, 1 LED (the whole mouse is one color) | **no**, see below |
+| Graphics card (Gigabyte RTX 3070), not on the list | yes | 1 zone, 1 LED | yes |
+| GMMK 3 | no | | Windows doesn't see it plugged in |
+| Nollie 8 | no | | not arrived |
+| Govee monitor backlight | no | | expected: Govee's LAN API, not tried yet |
+
+### Open points
+
+- **Model O and "never save to the device".** Read from OpenRGB's source (master branch, not tested on the mouse):
+  its Sinowealth mouse driver has no Direct mode, and every mode is marked "saved automatically". So a color sent to
+  this mouse may be written into its memory, and a show would do that many times a second. **Send it nothing until the
+  owner decides.**
+- **Motherboard:** use only Direct mode. Some of the board's other modes set its "save to flash" flag.
+- **SteelSeries GG is running** and will probably fight over the Apex 7's colors.
