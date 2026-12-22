@@ -96,21 +96,22 @@ function draggable(node, l, which) {
     if (e.button) return;
     e.preventDefault();
     const start = at(e), from = l.handles;
-    let busy = false, moved = false;
+    let busy = false, moved = false, shown = Promise.resolve();
     const go = (ev) => { const p = at(ev); return shift(from, p.x - start.x, p.y - start.y); };
     const onMove = (ev) => {
       if (!ev.buttons) return end(ev); // it was let go where this page couldn't see it
       moved = true;
       if (busy) return;
       busy = true;
-      send(go(ev), false).then(draw, fail).finally(() => { busy = false; });
+      shown = send(go(ev), false).then(draw, fail).finally(() => { busy = false; });
     };
     const end = (ev) => {
       removeEventListener("pointermove", onMove); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
       if (ev.type === "pointercancel") return load();
       if (!moved) return pick(l.id);
       picked = l.id;
-      send(go(ev), true).then(() => { draw(); panel(); }, fail);
+      const to = go(ev);
+      shown.then(() => send(to, true)).then(() => { draw(); panel(); }, fail); // after the last picture of the drag, or that would be shown instead
     };
     addEventListener("pointermove", onMove); addEventListener("pointerup", end); addEventListener("pointercancel", end);
   };
@@ -241,7 +242,7 @@ async function load() {
   const [s, st, se, d] = await Promise.all([api("pc/setup"), api("states"), api("pc/settings"), api("pc/devices")]);
   ({ photo, lights, drawn } = s); states = st; settings = se; devices = d.lights;
   drawDeskShapes(s.shapes || []);
-  $("#which").replaceChildren(seg("which", "Show my desk as", [["drawing", "Drawing"], ["photo", "Photo"]], drawn ? "drawing" : "photo", (v) => api("pc/desk", { drawn: v === "drawing" }).then(load, fail), false));
+  keepFocus($("#which"), () => $("#which").replaceChildren(seg("which", "Show my desk as", [["drawing", "Drawing"], ["photo", "Photo"]], drawn ? "drawing" : "photo", (v) => api("pc/desk", { drawn: v === "drawing" }).then(load, fail), false)));
   $("#picture").hidden = !photo;
   if (photo) $("#picture").src = photo;
   $("#photoText").textContent = photo ? "Change photo" : "Add a photo";

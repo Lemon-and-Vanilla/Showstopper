@@ -64,7 +64,7 @@ function plug(h) {
   n.setAttribute("data-key", "n " + h.id);
   n.setAttribute("aria-label", `Number of lights on ${h.name}`);
   const set = (leds) => api("pc/settings", { light: h.id, leds }).then(() => setTimeout(() => load().catch(fail), 1500), fail);
-  n.onchange = () => { if (+n.value > 0) set(+n.value); else n.value = h.leds; }; // emptied by accident: "Nothing here" is the way to 0
+  n.onchange = () => { if (n.value && n.checkValidity()) set(+n.value); else n.value = h.leds; }; // emptied by accident, or more than fit: "Nothing here" is the way to 0
   return card(h.id, h.name, "In use", html("p", { className: "row" }, "Number of lights ", n),
     html("p", {}, button("none " + h.id, "Nothing here", async () => {
       if (!confirm(`Stop using ${h.name}? Its place on My setup is forgotten.`)) return;

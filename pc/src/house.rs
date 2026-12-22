@@ -198,7 +198,7 @@ fn settings(app: &App) -> Value {
     let headers: Vec<Value> = lights::headers(&st.devices, &counts).into_iter().map(|h| json!({"id": h.id, "name": h.name, "leds": h.leds, "max": h.max.min(120)})).collect();
     json!({
         "mode": s["mode"].as_str().unwrap_or("off"), "server": server.unwrap_or_default(), "server_online": st.server_online,
-        "music_apps": s["music_apps"].as_array().cloned().unwrap_or_else(|| vec![json!(crate::music::DEFAULT_APPS[0])]),
+        "music_apps": s["music_apps"].as_array().filter(|a| !a.is_empty()).cloned().unwrap_or_else(|| vec![json!(crate::music::DEFAULT_APPS[0])]),
         "mouse": st.devices.iter().find(|d| d.saving_mouse()).map(|d| d.name.clone()), "openrgb": st.connected, "lights": lights, "headers": headers, "away": s["away"].as_f64().unwrap_or(0.0), "house_show": st.house.is_some(), "playing": st.local.as_ref().is_some_and(|p| p.output),
     })
 }
@@ -435,6 +435,10 @@ fn across(app: &App, body: &Value) -> Reply {
 /// Keep part of what a light shows: its design (`px`), its wiring (`turn`, `flip`), or how it follows music
 fn dress(app: &App, body: &Value) -> Reply {
     let id = body["id"].as_str().unwrap_or("");
+    if body["test"] == false {
+        lock(&app.state).test = None; // also when the light was unplugged meanwhile
+        return reply(200, devices(app));
+    }
     let Some(l) = lock(&app.state).lights.iter().find(|l| l.id == id).cloned() else { return reply(404, json!({"error": "That light isn't connected."})) };
     let n = lights::bulbs(&l);
     if !body["test"].is_null() {

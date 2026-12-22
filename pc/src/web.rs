@@ -158,6 +158,7 @@ fn player_status(app: &App) -> Value {
 }
 
 fn live(app: &App) -> Value {
+    let hex = |px: &[[u8; 3]]| px.iter().map(|c| format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect::<String>();
     let (layout, _) = layout_of(&lock(&app.store));
     let st = lock(&app.state);
     let playing = st.house.as_ref().or(st.local.as_ref().filter(|p| p.output));
@@ -165,8 +166,12 @@ fn live(app: &App) -> Value {
     for f in layout["fixtures"].as_array().into_iter().flatten() {
         let (Some(id), Some(dev)) = (f["id"].as_str(), f["deviceId"].as_str()) else { continue };
         if let Some(px) = st.now.get(dev) {
-            frame.insert(id.into(), json!(px.iter().map(|c| format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect::<String>()));
+            frame.insert(id.into(), json!(hex(px)));
         }
+    }
+    // the PC's own pages go by the light, which can be off the drawing or have been put back there under another id
+    for (id, px) in &st.now {
+        frame.entry(id.clone()).or_insert_with(|| json!(hex(px)));
     }
     let name = playing.map(|p| p.show["name"].clone());
     let shows = name.clone().map_or(json!({}), |n| json!({"front": n}));
@@ -642,6 +647,15 @@ mod tests {
         call(&app, "POST", "/api/control", json!({"ids": ["pc-jrainbow1"], "color": [255, 0, 0], "brightness": 100}));
         app.tick();
         assert_eq!(call(&app, "GET", "/api/live", Value::Null).1["frame"]["pc-jrainbow1"], "ff0000".repeat(8));
+        // put on the drawing again under another id: its own page still finds it
+        lock(&app.store).data["layout"]["fixtures"][0]["id"] = json!("f9");
+        let (_, now) = call(&app, "GET", "/api/live", Value::Null);
+        assert_eq!((&now["frame"]["f9"], &now["frame"]["pc-jrainbow1"]), (&json!("ff0000".repeat(8)), &json!("ff0000".repeat(8))));
+        // a test can be stopped when its light is gone
+        assert_eq!(call(&app, "POST", "/api/pc/devices", json!({"id": "pc-jrainbow1", "test": "blink"})).0, 200);
+        lock(&app.state).lights.clear();
+        assert_eq!(call(&app, "POST", "/api/pc/devices", json!({"id": "pc-jrainbow1", "test": false})).0, 200);
+        assert!(lock(&app.state).test.is_none());
     }
 
     /// A screen or a song that is all red

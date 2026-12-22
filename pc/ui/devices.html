@@ -161,7 +161,7 @@ function dab(i, x, y) {
 function other(i) {
   if (tab === "setup" && test?.id === id && Number.isInteger(test.how)) { keep({ test: i }); return true; }
   if (tool !== "pick") return false;
-  brush = live ? "#" + (frame[id] || "").slice(i * 6, i * 6 + 6) : light().px[i];
+  brush = live ? "#" + ((frame[id] || "").slice(i * 6, i * 6 + 6) || "000000") : light().px[i];
   tool = "brush";
   tab = "colors";
   if (live) setLive(false);
@@ -443,7 +443,7 @@ const TABS = {
     return parts;
   },
   music(l) {
-    const own = OWN_COLORS.includes(l.music), to = (m) => api("pc/settings", { mode: m }).then(load, fail), look = nameOf(LOOKS, l.music);
+    const own = OWN_COLORS.includes(l.music), to = async (m) => { try { if (m === "off" || !(await api("pc/settings")).playing || confirm("This will stop the show.")) { await api("pc/settings", { mode: m }); await load(); } } catch (e) { fail(e); } }, look = nameOf(LOOKS, l.music);
     const palette = l.palette || grad.colors;
     return [section("", html("div", { className: "btns" }, button("music", mode === "music" ? "Turn music lights off" : "Turn music lights on", () => to(mode === "music" ? "off" : "music"), {}, mode === "music" ? "btn" : "btn primary"))),
       section("Look", html("div", { className: "fx-grid" }, ...LOOKS.map(([key, name, what]) => fxCard("look " + key, name, "look:" + key, l.music === key, () => keep({ music: key }), what))), html("p", { className: "note", textContent: (look?.[2] || "") + "." })),
@@ -477,7 +477,7 @@ const TABS = {
       html("div", { className: "btns" }, button("less", "Turn ↺", () => turn(1)), button("more", "Turn ↻", () => turn(-1)), button("flip", "Other way round", () => keep({ flip: !l.flip }), { "aria-pressed": l.flip }))));
     if (l.header) {
       const count = put(html("input", { type: "number", min: 1, max: 120, value: l.leds, ariaLabel: "Number of lights on it" }), "leds");
-      count.onchange = () => +count.value > 0 && api("pc/settings", { light: l.id, leds: +count.value }).then(() => setTimeout(() => load().catch(fail), 1500), fail);
+      count.onchange = () => !count.value || !count.checkValidity() ? count.value = l.leds : api("pc/settings", { light: l.id, leds: +count.value }).then(() => setTimeout(() => load().catch(fail), 1500), fail);
       parts.push(section("Number of lights on it", count));
     }
     if (l.zones) parts.push(section("Number of lights", html("div", { className: "btns" }, ...l.zones.map((z) => button("zones " + z, z, () => api("pc/settings", { light: l.id, leds: z }).then(load, fail), { "aria-pressed": z === l.leds })))));
@@ -546,7 +546,8 @@ function hint() {
 }
 function setLive(on) { live = on; paint(); drawEnds(); all(); }
 
-function take(s) {
+/** `news`: asked for, so what is different in it was changed elsewhere */
+function take(s, news) {
   const asked = decodeURIComponent(location.hash.slice(1)), now = JSON.stringify([s, asked]);
   if (now === last) return; // nothing new: the page stays as it is
   last = now;
@@ -554,15 +555,19 @@ function take(s) {
   ({ lights, mode, test, desk_fx: desk } = s);
   id = (lights.find((l) => l.id === asked) || lights[0])?.id ?? null;
   const l = light();
-  if (l && `${l.id} ${l.shape} ${l.px.length}` === was) paint();
+  if (l && `${l.id} ${l.shape} ${l.px.length}` === was) {
+    if (news && l.px.join() !== before.px.join()) { undo = []; redo = []; } // Undo would bring back what it was before that change
+    paint();
+  }
   else { undo = []; redo = []; ends = null; part = "Everything"; keepFocus(board, drawBoard); }
   cards();
   all();
+  if (news) api("pc/shelf").then((x) => { if (JSON.stringify(x) !== JSON.stringify(shelf) && !inUse()) { shelf = x; panel(); } }, () => {}); // a look puts designs there
 }
 /** Asked in turn with the changes, so an old answer can't undo a newer one */
 function load() {
   const asked = edits; // a change made while this waits its turn is newer than what it brings
-  const got = saving.then(() => api("pc/devices")).then((s) => { if (asked === edits && !painting) take(s); });
+  const got = saving.then(() => api("pc/devices")).then((s) => { if (asked === edits && !painting) take(s, true); });
   saving = got.catch(() => {});
   return got;
 }
