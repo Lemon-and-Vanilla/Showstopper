@@ -1,8 +1,9 @@
 # Puts the built Showstopper on this PC for the current user: no administrator needed.
 # It starts with Windows (tray only) and gets a Start menu entry. "-Remove" undoes it (your shows are kept).
 # OpenRGB must itself start with Windows (its installer can set it up as a service).
+# "-Quiet" starts it in the tray, without its window.
 # The version before is kept as showstopper-pc-before.exe: "-Undo" puts it back.
-param([string]$Exe, [switch]$Remove, [switch]$Undo)
+param([string]$Exe, [switch]$Remove, [switch]$Undo, [switch]$Quiet)
 $ErrorActionPreference = 'Stop'
 $dir = "$env:LOCALAPPDATA\Programs\Showstopper"
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -29,5 +30,5 @@ Set-ItemProperty $run Showstopper "`"$dir\showstopper-pc.exe`" --hidden"
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
 $s.TargetPath = "$dir\showstopper-pc.exe"
 $s.Save()
-Start-Process "$dir\showstopper-pc.exe"
+if ($Quiet) { Start-Process "$dir\showstopper-pc.exe" --hidden } else { Start-Process "$dir\showstopper-pc.exe" }
 "Showstopper installed and started."
