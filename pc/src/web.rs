@@ -7,7 +7,7 @@ use crate::{follow, house, music};
 use base64::Engine;
 use include_dir::{include_dir, Dir};
 use serde_json::{json, Map, Value};
-use showstopper_engine::{effect_previews, effects_json, frame_hex};
+use showstopper_engine::{area_of, effect_previews, effects_json, frame_hex};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::io::{Cursor, Read};
 use std::sync::Arc;
@@ -238,7 +238,6 @@ fn draw(app: &App, body: &Value) -> Reply {
         Ok(p) => p,
         Err(e) => return fail(400, &e),
     };
-    p.part = part_of(&body["repeat"]);
     match p.frame(body["t"].as_f64().unwrap_or(0.0)) {
         Ok(f) => ok(json!({"frame": frame_hex(&f)})),
         Err(e) => fail(400, &e),
@@ -440,7 +439,14 @@ fn stored(store: &mut Store, lights: &[PcLight], away: &[String], method: &str, 
             }
             save(store, json!({}))
         }
-        ("POST", ["shows", "area"]) => ok(json!({"points": [], "box": null, "offsets": {}})),
+        ("POST", ["shows", "area"]) => {
+            let (layout, groups) = layout_of(store);
+            let track = body["track"].as_str().unwrap_or("all");
+            match Play::new(body["show"].clone(), &layout, &groups, None, None).and_then(|p| area_of(&p.geom, track, &layout).map_err(|e| e.0)) {
+                Ok(area) => ok(area),
+                Err(e) => fail(400, &e),
+            }
+        }
         ("POST", ["shows", id, "audio"]) => {
             if store.data["shows"].get(*id).is_none() {
                 return fail(404, "That show is gone.");
@@ -508,8 +514,7 @@ pub fn handle(app: &Arc<App>, method: &str, url: &str, body: &[u8]) -> Reply {
             ("POST", ["player", "render"]) => draw(app, &body),
             ("POST", ["player", "seek"]) => {
                 if let (Some(p), Some(t)) = (lock(&app.state).local.as_mut(), body["t"].as_f64()) {
-                    p.from = t;
-                    p.start = Instant::now();
+                    p.seek(t);
                     if body.get("part").is_some() {
                         p.part = part_of(&body["part"]);
                     }
@@ -657,6 +662,20 @@ mod tests {
         lock(&app.state).lights.clear();
         assert_eq!(call(&app, "POST", "/api/pc/devices", json!({"id": "pc-jrainbow1", "test": false})).0, 200);
         assert!(lock(&app.state).test.is_none());
+    }
+
+    #[test]
+    fn the_editor_is_told_where_an_effects_center_can_go() {
+        let app = app();
+        call(&app, "GET", "/api/layout", Value::Null);
+        let show = json!({"id": "x", "duration": 5, "clips": [{"id": "c", "track": "all", "start": 0, "dur": 5, "effect": "wave", "params": {"direction": "center_out"}}]});
+        for track in ["all", "pc-jrainbow1"] {
+            let (status, area) = call(&app, "POST", "/api/shows/area", json!({"show": show, "track": track}));
+            assert_eq!(status, 200);
+            let b: Vec<f64> = area["box"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+            assert!(b[2] > b[0], "{area}");
+            assert!(area["points"].as_array().unwrap().len() >= 8, "{area}");
+        }
     }
 
     /// A screen or a song that is all red

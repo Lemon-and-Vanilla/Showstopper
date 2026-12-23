@@ -77,8 +77,7 @@ fn joined(base: &str, answer: &Value, gap: f64) -> Option<Play> {
 
 fn set_clock(play: &mut Play, answer: &Value, gap: f64) {
     let start = answer["start_ms"].as_f64().unwrap_or(0.0);
-    play.from = (now_ms() as f64 + gap - start) / 1000.0;
-    play.start = Instant::now();
+    play.seek((now_ms() as f64 + gap - start) / 1000.0);
     play.looping = answer["loop"] == true;
     play.part = answer["part"].as_array().and_then(|p| Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?)));
 }

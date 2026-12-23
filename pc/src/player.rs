@@ -5,13 +5,16 @@ use crate::lights::{self, PcLight};
 use crate::orgb::{Client, Device};
 use crate::store::Store;
 use serde_json::{json, Value};
-use showstopper_engine::{fade_weight, render, render_looped, show_lights, Frame, Geometry, Music};
+use showstopper_engine::{blend_frames, loop_fade, render, show_lights, Frame, Geometry, Music};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 pub type Colors = HashMap<String, Vec<[u8; 3]>>;
+
+/// How far apart two clocks on the same show can be, seconds
+const NEAR: f64 = 0.5;
 
 pub struct Play {
     pub show: Value,
@@ -26,7 +29,42 @@ pub struct Play {
     pub looping: bool,
     pub part: Option<(f64, f64)>,
     pub output: bool,
-    opening: Option<(f64, Frame)>,
+    /// the clock was set back to the start because the show came round, not because someone went there
+    again: bool,
+    /// what repeats, and how its end goes on while the start fades in over it
+    tail: Option<((f64, f64), Tail)>,
+}
+
+/// The end of what repeats, going on: the show with its last clips made longer, or the last moment held still
+enum Tail {
+    Moving(Value),
+    Still,
+}
+
+/// The show as if what plays at `b` went on for `f` seconds more
+fn going_on(show: &Value, b: f64, f: f64) -> Tail {
+    let mut show = show.clone();
+    let Some(clips) = show["clips"].as_array_mut() else { return Tail::Still };
+    clips.retain(|c| c["start"].as_f64().is_some_and(|s| s < b));
+    for c in clips {
+        let (start, dur) = (c["start"].as_f64().unwrap_or(0.0), c["dur"].as_f64().unwrap_or(0.0));
+        let (end, longer) = (start + dur, b + f - start);
+        if end < b - 0.02 || end >= b + f || c["fadeOut"].as_f64().unwrap_or(0.0) > 0.0 {
+            continue;
+        }
+        // what these show depends on how long the clip is: made longer, they would jump back a little
+        if c["curve"].as_str().is_some_and(|k| k != "flat") || matches!(c["effect"].as_str(), Some("wipe" | "fade")) {
+            return Tail::Still;
+        }
+        // a curve's points are placed by the share of its length
+        for p in c["points"].as_array_mut().into_iter().flatten() {
+            if let Some(t) = p["t"].as_f64() {
+                p["t"] = (t * dur / longer).into();
+            }
+        }
+        c["dur"] = longer.into();
+    }
+    Tail::Moving(show)
 }
 
 impl Play {
@@ -41,7 +79,7 @@ impl Play {
         let show_id = show["id"].as_str().unwrap_or("").to_string();
         // the server answers {"analysis": {...}}; what is stored here is the inside of that
         let music = analysis.map(|a| a.get("analysis").unwrap_or(a)).and_then(|a| Music::new(a).ok());
-        Ok(Play { show, show_id, geom, music, targets, start: Instant::now(), from: 0.0, looping: false, part: None, output: true, opening: None })
+        Ok(Play { show, show_id, geom, music, targets, start: Instant::now(), from: 0.0, looping: false, part: None, output: true, again: false, tail: None })
     }
 
     pub fn duration(&self) -> f64 {
@@ -71,18 +109,49 @@ impl Play {
 
     /// The frame at position `t`, by layout fixture id
     pub fn frame(&mut self, t: f64) -> Result<Frame, String> {
-        let span = self.part.or(if self.looping { Some((0.0, self.duration())) } else { None });
-        let w = fade_weight(&self.show, t, span).map_err(|e| e.0)?;
-        match span {
-            Some((s0, _)) if w > 0.0 => {
-                if self.opening.as_ref().map(|o| o.0) != Some(s0) {
-                    self.opening = Some((s0, render(&self.show, &self.geom, s0, self.music.as_ref(), None).map_err(|e| e.0)?));
-                }
-                render_looped(&self.show, &self.geom, t, self.music.as_ref(), span, self.opening.as_ref().map(|o| &o.1))
-            }
-            _ => render(&self.show, &self.geom, t, self.music.as_ref(), None),
+        let Some((a, b)) = self.span() else { return self.draw(&self.show, t) };
+        // asked for a moment just past the end: it has come round by then
+        let (t, past) = if t >= b { (a + (t - b) % (b - a), true) } else { (t, false) };
+        let frame = self.draw(&self.show, t)?;
+        // Both the end and the start keep moving while one fades into the other. (The engine's own blend fades into the
+        // opening picture standing still, so everything stopped for a moment before each repeat.)
+        let f = loop_fade(&self.show).min((b - a) / 2.0);
+        if !(a..a + f).contains(&t) || !(past || self.came_round(Instant::now())) {
+            return Ok(frame);
         }
-        .map_err(|e| e.0)
+        if self.tail.as_ref().is_none_or(|x| x.0 != (a, b)) {
+            self.tail = Some(((a, b), going_on(&self.show, b, f)));
+        }
+        let end = match &self.tail.as_ref().unwrap().1 {
+            Tail::Moving(show) => self.draw(show, t + b - a)?,
+            Tail::Still => self.draw(&self.show, b - 0.001)?,
+        };
+        blend_frames(&end, &frame, (t - a) / f).map_err(|e| e.0)
+    }
+
+    fn draw(&self, show: &Value, t: f64) -> Result<Frame, String> {
+        render(show, &self.geom, t, self.music.as_ref(), None).map_err(|e| e.0)
+    }
+
+    /// What repeats: start and end, seconds
+    fn span(&self) -> Option<(f64, f64)> {
+        self.part.filter(|(a, b)| b > a).or(self.looping.then(|| (0.0, self.duration())))
+    }
+
+    /// Whether it has repeated by now, or is about to (the editor's own clock can be a moment ahead)
+    fn came_round(&self, now: Instant) -> bool {
+        let t = self.from + now.saturating_duration_since(self.start).as_secs_f64();
+        self.again || self.span().is_some_and(|(_, b)| t >= b - NEAR)
+    }
+
+    /// Set the clock. The editor sets it back to the start itself each time a part repeats, and nudges it to stay with the
+    /// music: neither is someone going elsewhere in the show.
+    pub fn seek(&mut self, t: f64) {
+        let now = Instant::now();
+        self.again = self.span().zip(self.position(now)).is_some_and(|((a, b), was)| {
+            (t - was).abs() < NEAR && self.came_round(now) || (t + b - a - was).abs() < NEAR
+        });
+        (self.from, self.start) = (t, now);
     }
 }
 
@@ -472,6 +541,40 @@ mod tests {
         assert_eq!(p.position(p.start + Duration::from_secs(11)).map(f64::round), Some(1.0));
         p.part = Some((2.0, 4.0));
         assert_eq!(p.position(p.start + Duration::from_secs(7)).map(f64::round), Some(3.0));
+    }
+
+    #[test]
+    fn a_part_that_repeats_keeps_moving_through_the_blend() {
+        let layout = json!({"fixtures": [{"id": "pc-x", "deviceId": "pc-x", "type": "string", "count": 30, "points": [[0, 0], [100, 0]]}]});
+        let clip = json!({"id": "c", "track": "all", "start": 0, "dur": 16, "effect": "chase",
+                          "params": {"colors": ["#ff0000", "#00ff00"], "size": 3, "speed": 8, "direction": "center_out"}});
+        let show = json!({"id": "s", "duration": 60, "loopFade": 3, "clips": [clip]});
+        let new = || {
+            let mut p = Play::new(show.clone(), &layout, &[], None, None).unwrap();
+            (p.looping, p.part) = (true, Some((0.0, 16.0)));
+            p
+        };
+        let apart = |a: &Colors, b: &Colors| a["pc-x"].iter().flatten().zip(b["pc-x"].iter().flatten()).map(|(x, y)| x.abs_diff(*y) as u32).sum::<u32>();
+        let mut p = new();
+        let first = p.colors(0.0).unwrap(); // the first time there is nothing to blend with
+        // the editor sets the clock back to the start as the part ends
+        p.from = 15.98;
+        p.seek(0.0);
+        let mut was = p.colors(13.0).unwrap();
+        for i in 1..=60 {
+            let t = 13.0 + i as f64 * 0.1; // through the end, and three seconds past it
+            let now = p.colors(t).unwrap();
+            assert!(apart(&was, &now) > 500, "it stands still at {t}");
+            was = now;
+        }
+        // no jump where it comes round, and the start is all there is once the blend is over
+        assert!(apart(&p.colors(15.999).unwrap(), &p.colors(0.0).unwrap()) < 200);
+        assert!(apart(&first, &p.colors(0.0).unwrap()) > 500);
+        assert_eq!(p.colors(3.5).unwrap(), new().colors(3.5).unwrap());
+        // someone going to the start from the middle gets the start as it is
+        p.seek(8.0);
+        p.seek(0.0);
+        assert_eq!(p.colors(0.0).unwrap(), first);
     }
 
     #[test]

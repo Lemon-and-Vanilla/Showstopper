@@ -12,13 +12,14 @@
   .find { display: grid; gap: var(--s2); align-content: start; }
   .find canvas { width: 100%; aspect-ratio: 2.4; background: var(--bg); border-radius: var(--r); }
   .find.on { border-color: var(--sel); background: var(--sel-bg); }
-  .find a { color: var(--ink2); } .find input { width: 5rem; }
+  .find a, .back { color: var(--ink2); } .find input { width: 5rem; }
 </style>
 </head>
 <body>
 <div class="app">
 <aside class="side" id="side"><div class="brand"><span class="logo"></span><span>Showstopper</span></div></aside>
 <main class="main-col"><div class="pc-page">
+<p><a class="back" href="/#lights">← Lights</a></p>
 <div class="page-h"><div><h1>Find lights</h1><p id="hint" role="status">Blink something to see where it is. Everything else goes dark meanwhile.</p></div><button class="btn" id="stop" hidden>Stop</button></div>
 <div class="cards" id="found"></div>
 <h2>Light plugs on the motherboard</h2>

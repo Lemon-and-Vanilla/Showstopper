@@ -128,3 +128,13 @@ My commits use the same neutral author as the rest of the repo.
   the PC's own pages (30 a second), by recognising their length: please keep them, or better, let `/api/live` give the
   pace (say `"every": 33`) and use it when it's there. Then we send it and take the workaround out.
 - The glow the strings cast down (`lc-downglow`) is switched off once on the PC's own pages; the Glow button still works.
+
+## 2026-12-22: the blend before a repeat, and Find lights
+
+- With "blend the end into the start", the last seconds fade into the opening picture **standing still** (`render_looped`
+  in `engine/src/render.rs`), so a moving effect stops and then starts again: the owner saw it as a pause. The PC now does it
+  after the repeat instead: the end goes on (its last clips made longer) and fades out while the start, moving too, fades in
+  over it (`going_on` and `Play::frame` in `pc/src/player.rs`, with a test). Could the engine and the server do the same?
+  Until then a house show blends a little differently on the PC than on the house, and a paused preview shows no blend here.
+- On the PC, Find lights on the Lights screen opens our own page that blinks each light, and Add by IP is hidden
+  (`#btn-add`, `[data-do="add"]`, `/api/find-lights` in `pc/ui/hook.js`): please keep those names, or tell us when they change.

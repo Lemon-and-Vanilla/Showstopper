@@ -10,6 +10,11 @@
   if (local) {
     const plain = window.fetch.bind(window);
     window.fetch = async (path, options) => {
+      // Find lights on the Lights screen searches the network for the house's lights; here it opens the page that blinks ours
+      if (path === "/api/find-lights") {
+        location.href = "/find";
+        return new Promise(() => {});
+      }
       if (path === "/api/player/play" && options?.body && JSON.parse(options.body).output) {
         const s = await (await plain("/api/pc/settings")).json();
         const what = { screen: "immersive mode", music: "music lights" }[s.mode];
@@ -141,7 +146,6 @@
     gaming: "M6 8h12a4 4 0 0 1 4 4v1a4 4 0 0 1-7 2.6h-6A4 4 0 0 1 2 13v-1a4 4 0 0 1 4-4zM7 10.5v3M5.5 12h3M16 11h.01M18 13h.01",
     setup: "M3 5h18v11H3zM9 20h6M12 16v4",
     devices: "M2 8h20v9H2zM5 11h.01M8 11h.01M11 11h.01M14 11h.01M17 11h2M7 14h9",
-    find: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20M10.5 8v5M8 10.5h5",
     modes: "M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4",
     lights: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3 11v1h6v-1a6 6 0 0 0-3-11z",
     shows: "M4 6h16v12H4zM10 9l5 3-5 3z",
@@ -195,10 +199,11 @@
     side.querySelector(".brand").after(toggle);
     if (!local) return;
 
-    // the gaming menu: the schedule and the home page belong to the house, so they are not in it
-    style.textContent += '#side .nav[data-view="home"], #side .nav[data-view="schedule"], #side .nav .k { display: none }';
-    const item = ([name, text, href]) => button(location.pathname === href ? "nav on" : "nav", name, text, href);
-    const ours = [["setup", "My setup", "/setup"], ["modes", "Modes", "/pc"], ["devices", "Devices", "/devices"], ["find", "Find lights", "/find"]].map(item);
+    // the gaming menu: the schedule and the home page belong to the house, so they are not in it,
+    // and neither is adding a light by its address
+    style.textContent += '#btn-add, #insp [data-do="add"], #side .nav[data-view="home"], #side .nav[data-view="schedule"], #side .nav .k { display: none }';
+    const item = ([name, text, href]) => button(location.pathname === href || (name === "lights" && location.pathname === "/find") ? "nav on" : "nav", name, text, href);
+    const ours = [["setup", "My setup", "/setup"], ["modes", "Modes", "/pc"], ["devices", "Devices", "/devices"]].map(item);
     const first = side.querySelector(".nav[data-view]");
     if (first) first.before(...ours);
     else toggle.after(...ours, ...[["lights", "Lights", "/#lights"], ["shows", "Shows", "/#shows"], ["sets", "Sets", "/#house"]].map(item));
