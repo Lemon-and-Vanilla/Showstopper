@@ -165,7 +165,7 @@ async function set(ids, cmd) {
 const dress = async (ids, change) => { try { for (const id of ids) take(await api("pc/devices", { id, ...change })); } catch (e) { fail(e); } };
 
 // ---- the lights
-const RANK = { ring: 0, loop: 1, row: 2, grid: 3 }; // as they stand: the case and the monitor, the keyboard in front
+const RANK = { ring: 0, loop: 1, strip: 2, grid: 3 }; // as they stand: the case and the monitor, the keyboard in front
 function control(id, name) {
   const power = html("input", { type: "checkbox", ariaLabel: `${name}: on or off`, onchange: () => set(idsOf(id), { on: power.checked }) });
   const level = html("input", { type: "range", min: 1, max: 100, ariaLabel: `${name}: brightness`, oninput: () => { said.textContent = level.value + "%"; set(idsOf(id), { brightness: +level.value }); } });

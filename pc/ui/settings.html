@@ -166,7 +166,7 @@ pages.lights = (() => {
   function take(d) {
     ({ lights, test } = d);
     if (performance.now() > told) say(BLINK);
-    const now = JSON.stringify([d, headers]);
+    const now = JSON.stringify([lights, test, headers]);
     if (now !== shown) { shown = now; draw(); }
   }
   async function load() {
@@ -410,7 +410,7 @@ pages.keys = (() => {
     looks = shelf.looks.filter((l) => l.id !== "unsaved");
     take(s);
   }
-  return { load: () => load().catch((e) => say(e.message)), busy: () => !!hearing };
+  return { load: () => load().catch((e) => say(e.message)), busy: () => !!hearing, leave: () => { if (hearing) quit(); } };
 })();
 
 // ---- the rest
@@ -456,6 +456,7 @@ pages.more = (() => {
 
 /** #lights, #desk, #keys or #more */
 function turnTo(name) {
+  pages.keys.leave(); // keys being set are not listened for on another page
   open = pages[name] ? name : "lights";
   keepFocus($("#parts"), () => $("#parts").replaceChildren(seg("part", "Settings", PARTS, open, (v) => { history.replaceState(null, "", "#" + v); turnTo(v); }, false)));
   for (const [k] of PARTS) $("#p-" + k).hidden = k !== open;

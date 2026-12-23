@@ -45,6 +45,9 @@ pub fn put(store: &mut Store, body: &Value) -> Result<(), &'static str> {
     if let (Some(id), Some(name)) = (body["rename"].as_str(), name_of(&body["name"])) {
         let found = list(store, kind).iter_mut().find(|v| v["id"] == id).ok_or("That isn't there any more.")?;
         found["name"] = json!(name);
+        if id == UNSAVED {
+            found["id"] = json!(new_id()); // now it's one of the owner's own, and not replaced any more
+        }
         return Ok(());
     }
     let name = name_of(&body["name"]).ok_or("Give it a name first.")?;
@@ -77,7 +80,7 @@ fn look(store: &Store, name: String) -> Value {
 fn keep_designs(store: &mut Store, look: &Value) {
     let (idle, looks) = (store.data["idle"].clone(), store.data["looks"].clone());
     for (light, v) in idle.as_object().into_iter().flatten().filter(|(light, v)| v["px"].is_array() && look["idle"][*light]["px"].is_array()) {
-        let known = looks.as_array().into_iter().flatten().any(|l| l["idle"][light]["px"] == v["px"]);
+        let known = looks.as_array().into_iter().flatten().any(|l| l["id"] != UNSAVED && l["idle"][light]["px"] == v["px"]); // that one is soon replaced
         let all = list(store, "designs");
         if known || all.iter().any(|d| d["px"] == v["px"]) {
             continue;

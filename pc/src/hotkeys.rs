@@ -101,7 +101,7 @@ pub fn act(app: &App, does: &str) {
         "next" | "back" => {
             let (all, last) = {
                 let store = lock(&app.store);
-                (looks::names(&store), store.data["worn"].clone())
+                (looks::names(&store).into_iter().filter(|l| l.0 != looks::UNSAVED).collect::<Vec<_>>(), store.data["worn"].clone())
             };
             if all.is_empty() {
                 return;
@@ -127,13 +127,14 @@ pub fn act(app: &App, does: &str) {
             let _ = store.save();
         }
         "brighter" | "dimmer" => {
+            let usual = if mode(app) == "screen" { 100.0 } else { 60.0 }; // Immersive is at full strength until a light is set
             let mut store = lock(&app.store);
             for id in ids {
                 let v = &store.data["idle"][&id];
                 if v["on"] == false {
                     continue;
                 }
-                let now = v["brightness"].as_f64().unwrap_or(60.0);
+                let now = v["brightness"].as_f64().unwrap_or(usual);
                 let to = if does == "brighter" { now + 10.0 } else { now - 10.0 }.clamp(5.0, 100.0).round();
                 change(&mut store, &id, "brightness", json!(to as u64));
             }
@@ -319,6 +320,12 @@ mod tests {
         assert_eq!(idle("color")[0], "#ff0000");
         act(&app, "back");
         assert_eq!(idle("color")[0], "#00ff00");
+        lock(&app.store).data["idle"]["a"]["color"] = json!("#123456"); // saved nowhere: kept, and not one of the looks to step through
+        for color in ["#ff0000", "#00ff00", "#ff0000", "#00ff00"] {
+            act(&app, "next");
+            assert_eq!(idle("color")[0], color);
+        }
+        assert!(lock(&app.store).data["looks"].as_array().unwrap().iter().any(|l| l["idle"]["a"]["color"] == "#123456"));
         act(&app, "look:gone");
         assert_eq!(idle("color")[0], "#00ff00");
 

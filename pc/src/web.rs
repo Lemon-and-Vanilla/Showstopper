@@ -502,7 +502,7 @@ pub fn handle(app: &Arc<App>, method: &str, url: &str, body: &[u8]) -> Reply {
     let path = url.split(['?', '#']).next().unwrap_or("");
     let body: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-    if method == "POST" && matches!(parts.as_slice(), ["api", "control"] | ["api", "devices", _, "control"] | ["api", "pc", "devices" | "across" | "looks", ..]) {
+    if method == "POST" && matches!(parts.as_slice(), ["api", "control"] | ["api", "devices", _, "control"] | ["api", "pc", "devices" | "across" | "looks" | "settings", ..]) {
         lock(&app.state).touched = Some(Instant::now());
     }
     match parts.as_slice() {

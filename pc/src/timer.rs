@@ -194,6 +194,21 @@ mod tests {
         step(&app, "2026-01-02 10:10:00");
         assert_eq!(color(&app), "#00ff00"); // it had stayed due
         assert_eq!(lock(&app.store).data["looks"].as_array().unwrap().len(), 3); // a saved look isn't kept again
+        // a painted design saved nowhere is still there after two changes; a renamed look is the owner's own
+        let turn = || { lock(&app.state).next_look = Some(Instant::now()); step(&app, "2026-01-02 10:20:00"); };
+        {
+            let mut store = lock(&app.store);
+            store.data["looks"].as_array_mut().unwrap().iter_mut().filter(|l| l["id"] != looks::UNSAVED).for_each(|l| l["idle"]["l"]["px"] = json!(["#000001"]));
+            looks::put(&mut store, &json!({"kind": "looks", "rename": looks::UNSAVED, "name": "Mine"})).unwrap();
+            store.data["idle"]["l"] = json!({"color": "#0000ff", "painted": true, "px": ["#abcdef"]});
+        }
+        turn();
+        lock(&app.store).data["idle"]["l"]["brightness"] = json!(33);
+        turn();
+        let store = lock(&app.store);
+        assert!(store.data["designs"].as_array().unwrap().iter().any(|d| d["px"] == json!(["#abcdef"])));
+        assert!(store.data["looks"].as_array().unwrap().iter().any(|l| l["name"] == "Mine" && l["idle"]["l"]["color"] == "#123456"));
+        drop(store);
         std::fs::remove_dir_all(dir).ok();
     }
 }

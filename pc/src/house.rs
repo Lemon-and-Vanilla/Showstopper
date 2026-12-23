@@ -657,6 +657,9 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
             let done = looks::put(&mut store, body).and_then(|_| store.save().map_err(|_| "Couldn't save on this PC."));
             let now = looks::shelf(&store);
             drop(store);
+            if let (true, Some(gone)) = (body["kind"] == "looks", body["remove"].as_str()) {
+                let _ = hotkeys::set(app, &Map::from_iter([(format!("look:{gone}"), Value::Null)])); // its keys are free again
+            }
             app.menu_changed();
             match done {
                 Ok(()) => reply(200, now),

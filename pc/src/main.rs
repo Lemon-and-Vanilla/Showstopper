@@ -115,6 +115,7 @@ fn main() {
                         h.exit(0);
                     }
                     id => {
+                        lock(&picked.state).touched = Some(std::time::Instant::now());
                         if let Some(look) = id.strip_prefix("look:") {
                             looks::use_look(&picked, look, 0.6);
                         } else if let Some(mode) = id.strip_prefix("mode:") {
