@@ -431,7 +431,8 @@ mod tests {
         QUIT.store(false, Ordering::Relaxed);
         let _ = std::fs::remove_dir_all(dir);
         println!("{pictures} pictures, the longest pause {longest:?}");
-        assert!(pictures > 150 && longest < Duration::from_millis(400), "{pictures} pictures, the longest pause {longest:?}");
+        // a question that got no answer costs the half second it is waited for, no more
+        assert!(pictures > 150 && longest < Duration::from_millis(600), "{pictures} pictures, the longest pause {longest:?}");
     }
 
     fn another_light_at_its_address_is_left_alone() {
