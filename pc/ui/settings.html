@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · Showstopper</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/pc.css">
+<script src="/pc-hook.js"></script>
+<script src="/pc-lights.js"></script>
+<style>
+  .pc-page { max-width: 1064px; }
+  .pc-page .page-h { align-items: center; margin-bottom: var(--s5); }
+  .pc-page h2 { margin: 0 0 var(--s1); }
+  .lead { min-height: 32px; display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s3); }
+  .lead .note { flex: 1; }
+
+  /* a light: its picture, how to find the real one, and how it's put together */
+  .part { display: grid; grid-template-columns: 208px minmax(0, 1fr) minmax(0, 1fr); gap: var(--s3) var(--s5); align-items: start; padding: var(--s4) 0; border-top: 1px solid var(--line); }
+  .part canvas { width: 208px; height: 112px; }
+  .part.on canvas { outline: 1px solid var(--sel); outline-offset: 4px; border-radius: var(--r); }
+  .part b { font-size: 14px; font-weight: 600; } .part .btns { margin-top: var(--s3); }
+  .part .fld { margin-bottom: var(--s3); max-width: 300px; } .part .fld:last-child { margin: 0; }
+  .part input[type=number] { width: 72px; }
+  .plugs { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); }
+  .plug { display: flex; align-items: center; gap: var(--s4); margin-top: var(--s3); } .plug b { font-weight: 600; min-width: 120px; }
+
+  .photo { position: relative; overflow: hidden; aspect-ratio: 16 / 9; width: min(100%, (100vh - 210px) * 16 / 9); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r2); user-select: none; }
+  .photo > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .photo img { object-fit: contain; filter: saturate(.3) brightness(.62); }
+  .photo canvas { pointer-events: none; } #glow { mix-blend-mode: screen; }
+  .hit { fill: transparent; stroke: #fff; stroke-opacity: .45; stroke-width: 2; stroke-dasharray: 6 6; cursor: move; touch-action: none; }
+  .hit:hover, .hit.on { stroke-opacity: 1; stroke-dasharray: none; }
+  .hit.wide { fill: none; stroke-width: 26; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: none; pointer-events: stroke; stroke-opacity: .1; }
+  .hit.wide:hover, .hit.wide.on { stroke-opacity: .25; }
+  .dot { fill: #fff; stroke: #0b0d10; stroke-width: 2; cursor: grab; touch-action: none; }
+  svg [tabindex]:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+  .file { position: relative; } .file input { position: absolute; opacity: 0; width: 1px; height: 1px; } .file:focus-within { box-shadow: var(--focus-ring); }
+
+  .set { display: grid; grid-template-columns: 240px minmax(0, 480px); gap: var(--s2) var(--s6); padding: var(--s5) 0; border-top: 1px solid var(--line); }
+  .set:first-child { border: 0; padding-top: 0; }
+  .set input:not([type=color]) { flex: 1; min-width: 0; } .set select { width: 220px; }
+  #shows { padding: 0; margin: var(--s3) 0 0; list-style: none; display: grid; gap: var(--s2); }
+  @media (max-width: 900px) { .part { grid-template-columns: 208px minmax(0, 1fr); } .part > :last-child { grid-column: 2; } .set { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side" id="side"><div class="brand"><span class="logo"></span><span>Showstopper</span></div></aside>
+<main class="main-col"><div class="pc-page">
+  <div class="page-h"><h1>Settings</h1><div id="parts"></div></div>
+
+  <section id="p-lights" hidden>
+    <div class="lead"><p class="note" id="say-lights" role="status"></p><button class="btn" id="stop" hidden>Stop</button></div>
+    <div id="found"></div>
+    <div class="plugs" id="plugs"></div>
+  </section>
+
+  <section id="p-desk" hidden>
+    <div class="lead"><p class="note" id="say-desk" role="status"></p><span id="which"></span>
+      <label class="btn file"><span id="photoText">Add a photo</span><input id="photo" type="file" accept="image/*"></label></div>
+    <div class="photo"><img id="picture" alt="" hidden><svg id="drawn" viewBox="0 0 1600 900" aria-hidden="true"></svg><canvas id="glow" width="800" height="450"></canvas><canvas id="lit"></canvas>
+      <svg id="svg" class="moving" viewBox="0 0 1600 900" role="group" aria-label="Your desk"></svg></div>
+  </section>
+
+  <section id="p-more" hidden>
+    <div class="set"><div><h2>When you're away</h2></div>
+      <div><div class="row"><label for="away">Dim the lights</label><select id="away"></select></div>
+        <p class="note" style="margin-top:8px">They come back when you touch the mouse or keyboard. They never dim during a show, Immersive, music that's playing, or an app that fills the screen.</p></div></div>
+    <div class="set"><div><h2>Music apps</h2></div>
+      <div><div class="row"><input id="apps" aria-label="Music apps"><button class="btn" id="saveApps">Save</button></div>
+        <p class="note" style="margin-top:8px">Music lights listen only to these. Use the apps' file names with commas between them, like Spotify.exe, chrome.exe.</p></div></div>
+    <div class="set"><div><h2>House</h2><p class="note" id="house"></p></div>
+      <div><div class="row"><input id="server" aria-label="Server address" placeholder="http://homeserver:8080"><button class="btn" id="saveServer">Save</button></div>
+        <p class="note" style="margin:8px 0 12px">The address of the server that runs the house lights.</p>
+        <button class="btn" id="listShows">Copy a show from the house</button><ul id="shows"></ul></div></div>
+    <div class="set"><div><h2>OpenRGB</h2></div><p class="note" id="orgb"></p></div>
+    <div class="set" id="mouse" hidden><div><h2>Mouse color</h2><p class="note" id="mouseName"></p></div>
+      <div><div class="row"><input type="color" id="mouseColor" value="#1030ff" aria-label="Mouse color"><button class="btn" id="saveMouse">Save to the mouse</button></div>
+        <p class="note" style="margin-top:8px">It can't show live colors. It can only save one color in its own memory, so shows and modes leave it alone.</p></div></div>
+    <p class="note" id="say-more" role="status"></p>
+  </section>
+</div></main>
+</div>
+<script>
+let frame = {}, open = "";
+const PARTS = [["lights", "Your lights"], ["desk", "Your desk"], ["more", "More"]], pages = {};
+const colorsOf = (id) => { const px = frame[id] || ""; return (b) => "#" + (px.slice(b.i * 6, b.i * 6 + 6) || "000000"); };
+/** Says something in the part it is about */
+const saying = (box) => (words) => { if ($(box).textContent !== words) $(box).textContent = words; };
+
+// ---- the lights: find the real one, and make the picture match it
+pages.lights = (() => {
+  const BLINK = "Blink a light to see which one it is. The others go dark meanwhile.", say = saying("#say-lights");
+  let lights = [], headers = [], test = null, shown = "", told = 0;
+  const tell = (words) => { say(words); told = performance.now() + 7000; }, fail = (e) => tell(e.message);
+  const change = (id, more) => api("pc/devices", { id, ...more }).then(take), tryIt = (id, how) => change(id, { test: how });
+  const setCount = (id, leds) => api("pc/settings", { light: id, leds }).then(() => setTimeout(() => load().catch(fail), 1500), fail);
+
+  function part(l) {
+    const mine = test?.id === l.id, is = (how) => mine && test.how === how, one = mine && Number.isInteger(test.how), order = drawingOf(l).bits.map((b) => b.i), n = l.px.length;
+    const step = (by) => tryIt(l.id, order[(order.indexOf(test.how) + by + order.length) % order.length]).catch(fail), toggle = (key, text, off, how, on) => button(`${key} ${l.id}`, on ? off : text, () => tryIt(l.id, on ? false : how).catch(fail), { "aria-pressed": on }, "btn");
+    const round = l.shape === "ring" || l.shape === "loop", keep = (more) => change(l.id, more).catch(fail), built = [];
+    if (l.header) {
+      const h = headers.find((x) => x.id === l.id), count = put(html("input", { type: "number", min: 1, max: h?.max || 120, value: l.leds, ariaLabel: `Number of lights on ${l.name}` }), "n " + l.id);
+      count.onchange = () => { if (count.value && count.checkValidity()) setCount(l.id, +count.value); else count.value = l.leds; }; // emptied by accident, or more than fit: "Nothing here" is the way to 0
+      built.push(html("div", { className: "fld" }, html("span", { textContent: "How many lights it has" }), html("div", { className: "row" }, count, button("none " + l.id, "Nothing here", async () => {
+        if (!confirm(`Stop using ${l.name}? Its place on your desk is forgotten.`)) return;
+        if (mine) await tryIt(l.id, false).catch(fail);
+        setCount(l.id, 0);
+      }, {}, "btn"))));
+    }
+    if (l.zones) built.push(html("div", { className: "fld" }, html("span", { textContent: "How many lights it has" }), seg("zones " + l.id, "Number of lights", l.zones.map((z) => [z, String(z)]), l.leds, (z) => api("pc/settings", { light: l.id, leds: z }).then(load).catch(fail))));
+    if (round) built.push(html("div", { className: "fld" }, html("span", { textContent: "If the lit one isn't where the picture shows it" }), html("div", { className: "row" },
+      button("less " + l.id, "Turn ↺", () => keep({ turn: (l.turn + 1) % n }), {}, "btn"), button("more " + l.id, "Turn ↻", () => keep({ turn: (l.turn + n - 1) % n }), {}, "btn"), button("flip " + l.id, "Other way round", () => keep({ flip: !l.flip }), { "aria-pressed": l.flip }, "btn"))));
+    if (l.fps) built.push(slider("fps " + l.id, "Updates a second (lower it if the light skips)", [10, 30, 1], l.fps, (v) => v, (v) => keep({ fps: v })));
+    const box = html("section", { className: mine ? "part on" : "part" }, moving(html("canvas", { ariaHidden: "true" }), (cv) => { const got = penOf(cv); if (got) drawDevice(got[0], l, l.online ? colorsOf(l.id) : () => "#000000", [2, 2, got[1] - 4, got[2] - 4]); }),
+      html("div", {}, html("b", { textContent: l.name }), html("p", { className: "note", textContent: l.online ? `${order.length} ${l.shape === "grid" ? "keys" : "lights"}` : "Not answering" }),
+        html("div", { className: "btns" }, toggle("blink", "Blink", "Stop blinking", "blink", is("blink")), toggle("one", "One at a time", "Stop", order[0], one), ...(round || l.header ? [toggle("round", "Run around", "Stop", "round", is("round"))] : [])),
+        ...(one ? [html("div", { className: "row", style: "margin-top:8px" }, button("prev " + l.id, "◀", () => step(-1), { "aria-label": "The light before" }, "btn"), html("span", { textContent: l.keys?.[test.how] || `Light ${test.how + 1} of ${n}` }), button("next " + l.id, "▶", () => step(1), { "aria-label": "The next light" }, "btn"))] : [])),
+      html("div", {}, ...built));
+    box.dataset.light = l.id;
+    return box;
+  }
+  /** Give the plug some lights, wait for them to be there, and blink them */
+  async function tryPlug(h) {
+    tell(`Trying ${h.name}…`);
+    await api("pc/settings", { light: h.id, leds: 30 });
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      try { await tryIt(h.id, "blink"); await load(); return tell(`${h.name} is blinking. If nothing lights up, choose "Nothing here".`); } catch { /* not ready yet */ }
+    }
+    throw new Error("That plug didn't answer.");
+  }
+  function draw() {
+    $("#stop").hidden = !test;
+    const free = headers.filter((h) => !h.leds);
+    keepFocus($("#p-lights"), () => {
+      $("#found").replaceChildren(...lights.map(part), ...(lights.length ? [] : [html("div", { className: "empty" }, html("h2", { textContent: "No lights yet" }), html("p", { textContent: "Start OpenRGB and the keyboard and fans show up here." }))]));
+      $("#plugs").hidden = !free.length;
+      $("#plugs").replaceChildren(html("h2", { textContent: "Unused light plugs" }), html("p", { className: "note", textContent: "Fans and strips plug into the motherboard. If one is missing above, try each plug and look inside the case." }),
+        ...free.map((h) => html("div", { className: "plug" }, html("b", { textContent: h.name }), button("try " + h.id, "Try this plug", () => tryPlug(h).catch(fail), {}, "btn"))));
+    });
+    drawMoving();
+  }
+  function take(d) {
+    ({ lights, test } = d);
+    if (performance.now() > told) say(BLINK);
+    const now = JSON.stringify([d, headers]);
+    if (now !== shown) { shown = now; draw(); }
+  }
+  async function load() {
+    const [d, s] = await Promise.all([api("pc/devices"), api("pc/settings")]);
+    headers = s.headers;
+    take(d);
+  }
+  $("#stop").onclick = () => tryIt(test.id, false).catch(fail);
+  return { load: () => load().catch(fail), busy: () => $("#p-lights").contains(document.activeElement) && document.activeElement.type === "number" || !!document.querySelector("#p-lights input:active") };
+})();
+
+// ---- the desk: where each light is, so effects cross it the right way
+pages.desk = (() => {
+  const svg = $("#svg"), glow = $("#glow"), pen = glow.getContext("2d"), say = saying("#say-desk"), fail = (e) => say(e.message);
+  let lights = [], picked = null, photo = null, drawn = false, devices = [];
+  const HOW = "Drag each light to where it is on your desk, so effects cross it the right way. Click one for white dots that change its size.";
+  const corners = (l) => l.shape === "grid" ? [0, 1, 3, 2].map((i) => l.handles[i]) : l.shape === "loop" ? [2, 0, 1, 3, 2].map((i) => l.handles[i]) : l.handles;
+  function outline(l) {
+    if (l.shape === "ring") {
+      const [[a, b], [c, d]] = l.handles;
+      return el("ellipse", { cx: (a + c) / 2, cy: (b + d) / 2, rx: Math.abs(c - a) / 2 + 8, ry: Math.abs(d - b) / 2 + 8, class: "hit" });
+    }
+    const points = corners(l).map((p) => p.join()).join(" ");
+    return l.shape === "grid" ? el("polygon", { points, class: "hit" }) : el("polyline", { points, class: "hit wide" });
+  }
+  /** Room between two bulbs, so they are drawn as big as the light is */
+  function gap(l) {
+    const d = l.bulbs.slice(1).map((b, i) => Math.hypot(b[0] - l.bulbs[i][0], b[1] - l.bulbs[i][1])).sort((a, b) => a - b);
+    return d[d.length >> 1] || 10;
+  }
+  const draw = () => keepFocus(svg, redraw);
+  function redraw() {
+    svg.replaceChildren();
+    for (const l of lights) {
+      const hit = outline(l);
+      hit.setAttribute("tabindex", 0);
+      hit.setAttribute("role", "button");
+      hit.setAttribute("aria-label", l.name);
+      hit.setAttribute("data-key", l.id);
+      hit.dataset.light = l.light;
+      hit.classList.toggle("on", picked === l.id);
+      hit.append(el("title", {}, l.name));
+      svg.append(hit);
+      draggable(hit, l, () => true);
+      if (picked === l.id) l.handles.forEach(([cx, cy], i) => {
+        const dot = el("circle", { cx, cy, r: 11, class: "dot", tabindex: 0, role: "button", "data-key": `${l.id} ${i}`, "aria-label": `Corner ${i + 1} of ${l.name}` });
+        draggable(dot, l, (n) => n === i);
+        svg.append(dot);
+      });
+    }
+    paint();
+  }
+  /** Drag (or arrow keys) moves the handles `which` says; the program works out where the bulbs go */
+  function draggable(node, l, which) {
+    const at = (e) => new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    const shift = (from, dx, dy) => {
+      // it stops at the picture's edge, in one piece
+      const mine = from.filter((p, i) => which(i));
+      const stop = (d, axis, max) => Math.max(-Math.min(...mine.map((p) => p[axis])), Math.min(max - Math.max(...mine.map((p) => p[axis])), d));
+      const [x, y] = [stop(dx, 0, 1600), stop(dy, 1, 900)];
+      return from.map((p, i) => which(i) ? [Math.round(p[0] + x), Math.round(p[1] + y)] : p);
+    };
+    const send = async (handles, save) => Object.assign(l, await api("pc/place", { id: l.id, handles, save }));
+    node.onpointerdown = (e) => {
+      if (e.button) return;
+      e.preventDefault();
+      const start = at(e), from = l.handles;
+      let busy = false, moved = false, shown = Promise.resolve();
+      const go = (ev) => { const p = at(ev); return shift(from, p.x - start.x, p.y - start.y); };
+      const onMove = (ev) => {
+        if (!ev.buttons) return end(ev); // it was let go where this page couldn't see it
+        moved = true;
+        if (busy) return;
+        busy = true;
+        shown = send(go(ev), false).then(draw, fail).finally(() => { busy = false; });
+      };
+      const end = (ev) => {
+        removeEventListener("pointermove", onMove); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+        if (ev.type === "pointercancel") { shown = ""; return load(); }
+        if (!moved) return pick(l.id);
+        picked = l.id;
+        const to = go(ev);
+        shown.then(() => send(to, true)).then(() => { draw(); }, fail); // after the last picture of the drag, or that would be shown instead
+      };
+      addEventListener("pointermove", onMove); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+    };
+    node.onkeydown = (e) => {
+      const d = { ArrowLeft: [-4, 0], ArrowRight: [4, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key];
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(l.id); }
+      if (!d) return;
+      e.preventDefault();
+      send(shift(l.handles, ...d), true).then(draw, fail);
+    };
+  }
+
+  /** The lights' glow, drawn on a small canvas over the photo (cheaper than blurring the drawing itself) */
+  function paint() {
+    pen.setTransform(.5, 0, 0, .5, 0, 0);
+    pen.globalCompositeOperation = "source-over";
+    pen.clearRect(0, 0, 1600, 900);
+    pen.globalCompositeOperation = "lighter";
+    // the backlight first: what is trimmed off its glow must not take another light's with it
+    for (const l of [...lights].sort((a, b) => (b.shape === "loop") - (a.shape === "loop"))) {
+      if (drawn && l.shape !== "loop") continue; // drawn sharp below, with a glow of its own
+      const px = frame[l.id] || "", wall = l.shape === "strip" || l.shape === "loop";
+      const r = wall ? Math.max(gap(l) * .75, 28) + 55 : Math.max(gap(l) * 1.5, 7);
+      pen.save();
+      if (l.shape === "loop") {
+        // it shines on the wall behind the monitor, not on its screen
+        pen.beginPath();
+        pen.rect(0, 0, 1600, 900);
+        corners(l).forEach((p, i) => pen[i ? "lineTo" : "moveTo"](...p));
+        pen.clip("evenodd");
+      }
+      l.bulbs.forEach(([x, y], i) => {
+        const c = px.slice(i * 6, i * 6 + 6);
+        if (c.length < 6 || c === "000000") return;
+        const g = pen.createRadialGradient(x, y, 0, x, y, r);
+        for (const [at, a] of wall ? [[0, "d0"], [.35, "80"], [.7, "24"], [1, "00"]] : [[0, "ff"], [.3, "d0"], [.5, "40"], [1, "00"]]) g.addColorStop(at, `#${c}${a}`);
+        pen.fillStyle = g;
+        pen.fillRect(x - r, y - r, 2 * r, 2 * r);
+      });
+      if (l.shape === "loop") {
+        // nor down onto the desk
+        const low = Math.max(l.handles[2][1], l.handles[3][1]), fade = pen.createLinearGradient(0, low - 70, 0, low);
+        fade.addColorStop(0, "#0000");
+        fade.addColorStop(1, "#000");
+        pen.globalCompositeOperation = "destination-out";
+        pen.fillStyle = fade;
+        pen.fillRect(0, low - 70, 1600, 900);
+      }
+      pen.restore();
+    }
+    light();
+  }
+  /** On the drawn desk every light is also drawn sharp, the way Design draws it, where it was put */
+  function light() {
+    const got = penOf($("#lit"));
+    if (!got || !drawn) return;
+    const [p, w] = got;
+    p.scale(w / 1600, w / 1600);
+    for (const l of lights) {
+      const d = devices.find((x) => x.id === l.light), h = l.handles, px = frame[l.light] || frame[l.id] || "";
+      if (!d) continue;
+      // two spots in the device's own picture, and where they are on the desk
+      const bits = drawingOf(d).bits, [from, to, a, b] = l.shape === "grid" ? [[20, 20], d.keys ? [880, 240] : [d.grid[1] * 40 - 20, d.grid[0] * 40 - 20], h[0], h[3]] : l.shape === "loop" ? [[0, 0], [800, 450], h[0], h[3]] : l.shape === "ring" ? [[-170, -170], [170, 170], h[0], h[1]] : [[20, bits[0].y], [d.px.length * 40 - 20, bits[0].y], h[0], h[1]];
+      const level = l.shape === "ring" || l.shape === "strip" ? l.shape === "ring" || d.px.length > 2 && h.length === 2 && Math.abs(a[1] - b[1]) < 3 : [h[1], h[2]].every((c, i) => Math.abs(c[0] - (i ? a : b)[0]) < 3 && Math.abs(c[1] - (i ? b : a)[1]) < 3);
+      if (!level) { // tilted, bent or tiny: plain dots
+        l.bulbs.forEach(([x, y], i) => { p.fillStyle = "#" + (px.slice(i * 6, i * 6 + 6) || "20262b"); p.beginPath(); p.arc(x, y, Math.min(9, gap(l) * .4), 0, 7); p.fill(); });
+        continue;
+      }
+      const kx = (b[0] - a[0]) / (to[0] - from[0] || 1), ky = to[1] === from[1] ? kx : (b[1] - a[1]) / (to[1] - from[1]);
+      p.save();
+      p.transform(kx, 0, 0, ky, a[0] - from[0] * kx, a[1] - from[1] * ky);
+      drawDevice(p, d, (q) => "#" + (px.slice(q.i * 6, q.i * 6 + 6) || "000000"), drawingOf(d).box, true, true);
+      p.restore();
+    }
+  }
+  function pick(id) { picked = id; draw(); }
+  /** The desk's own shapes: the same ones the Shows screen draws */
+  const drawShapes = (shapes) => $("#drawn").replaceChildren(...(drawn ? shapes : []).filter((s) => s.type === "poly").map((s) => el(s.closed ? "polygon" : "polyline", { points: s.points.map((p) => p.join()).join(" "), fill: s.closed && s.fill || "none", stroke: s.stroke || "none", "stroke-width": s.width || 2 })));
+  $("#photo").onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const pic = await createImageBitmap(file), k = Math.min(1, 1920 / pic.width, 1920 / pic.height);
+      const c = Object.assign(document.createElement("canvas"), { width: Math.round(pic.width * k), height: Math.round(pic.height * k) });
+      c.getContext("2d").drawImage(pic, 0, 0, c.width, c.height);
+      if (drawn) await api("pc/desk", { drawn: false }); // the drawing stays as it is, one click away
+      await api("layout/background", { data: c.toDataURL("image/jpeg", .88), view: "front" });
+      await load();
+    } catch (err) { say(err.name === "InvalidStateError" ? "That picture can't be read. Try a JPG or PNG." : err.message); }
+  };
+  let shown = "";
+  async function load() {
+    const [s, d] = await Promise.all([api("pc/setup"), api("pc/devices")]), now = JSON.stringify([s, d.lights.map((l) => [l.id, l.shape, l.px.length])]);
+    if (now === shown) return;
+    shown = now;
+    ({ photo, lights, drawn } = s);
+    devices = d.lights;
+    drawShapes(s.shapes || []);
+    keepFocus($("#which"), () => $("#which").replaceChildren(seg("which", "Show my desk as", [["drawing", "Drawing"], ["photo", "Photo"]], drawn ? "drawing" : "photo", (v) => api("pc/desk", { drawn: v === "drawing" }).then(load).catch(fail), false)));
+    $("#picture").hidden = !photo;
+    if (photo) $("#picture").src = photo;
+    $("#photoText").textContent = photo ? "Change photo" : "Add a photo";
+    $("#photoText").parentElement.hidden = drawn;
+    if (!lights.some((l) => l.id === picked)) picked = null;
+    draw();
+    say(!lights.length ? "Your lights show up here once they're found." : !drawn && !photo ? "Add a photo of your desk, then drag each light to its place on it." : HOW);
+  }
+  return { load: () => load().catch(fail), paint, busy: () => !!document.querySelector("#svg :active") };
+})();
+
+// ---- the rest
+pages.more = (() => {
+  const pc = (path, body) => api("pc/" + path, body), say = saying("#say-more"), fail = (e) => say(e.message), AWAY = [0, 1, 5, 10, 15, 30, 60];
+  const minutes = (m) => m ? `After ${m} minute${m === 1 ? "" : "s"}` : "Never";
+  function show(s) {
+    // what was typed stays until it's saved
+    for (const [box, text] of [[$("#apps"), s.music_apps.join(", ")], [$("#server"), s.server]]) if (document.activeElement !== box && box.value === box.defaultValue) box.value = box.defaultValue = text;
+    if (document.activeElement !== $("#away")) $("#away").replaceChildren(...[...new Set([...AWAY, s.away])].sort((a, b) => a - b).map((m) => html("option", { value: m, textContent: minutes(m), selected: m === s.away })));
+    saying("#house")(!s.server ? "No address yet" : s.server_online ? "Connected" : "No connection");
+    saying("#orgb")(s.openrgb ? "Connected. It drives the keyboard and the fans." : "Not running, so the keyboard and the fans can't be changed.");
+    $("#mouse").hidden = !s.mouse;
+    saying("#mouseName")(s.mouse || "");
+  }
+  const saved = (box) => (s) => { $(box).defaultValue = $(box).value; show(s); say("Saved."); };
+  $("#away").onchange = () => pc("settings", { away: +$("#away").value }).then(show, fail);
+  $("#saveApps").onclick = () => pc("settings", { music_apps: $("#apps").value.split(",").map((a) => a.trim()).filter(Boolean) }).then(saved("#apps"), fail);
+  $("#saveServer").onclick = () => pc("settings", { server: $("#server").value.trim() }).then(saved("#server"), fail);
+  $("#saveMouse").onclick = () => {
+    if (!confirm("This writes the color into the mouse's memory, along with its other settings such as DPI. Changing it now and then is fine. If the mouse feels different afterward, set its DPI again in its own app. Save it?")) return;
+    pc("mouse", { color: $("#mouseColor").value }).then(() => say("Sent to the mouse."), fail);
+  };
+  $("#listShows").onclick = () => pc("house/shows").then((list) => {
+    if (!list.length) return $("#shows").replaceChildren(html("li", { textContent: "There are no shows in the house." }));
+    $("#shows").replaceChildren(...list.map((s) => {
+      const b = html("button", { className: "btn small", textContent: "Copy" });
+      const copy = (replace) => {
+        b.textContent = "Copying…";
+        pc("house/copy", { id: s.id, replace }).then(() => { b.textContent = "Copied"; }, (e) => {
+          b.textContent = "Copy";
+          if (!replace && e.message.includes("already on this PC")) {
+            if (confirm(`Replace the copy of "${s.name}" on this PC? Changes you made to it here are lost.`)) copy(true);
+          } else fail(e);
+        });
+      };
+      b.onclick = () => copy(false);
+      return html("li", {}, b, " " + s.name);
+    }));
+  }, (e) => $("#shows").replaceChildren(html("li", { textContent: e.message })));
+  return { load: () => pc("settings").then(show, fail), busy: () => false };
+})();
+
+/** #lights, #desk or #more */
+function turnTo(name) {
+  open = pages[name] ? name : "lights";
+  keepFocus($("#parts"), () => $("#parts").replaceChildren(seg("part", "Settings", PARTS, open, (v) => { history.replaceState(null, "", "#" + v); turnTo(v); }, false)));
+  for (const [k] of PARTS) $("#p-" + k).hidden = k !== open;
+  pages[open].load();
+}
+const again = () => { if (!document.hidden && !pages[open].busy() && !document.querySelector("dialog[open]")) pages[open].load(); };
+addEventListener("hashchange", () => turnTo(location.hash.slice(1)));
+turnTo(location.hash.slice(1));
+watchLights((f) => { frame = f; if (open === "desk") pages.desk.paint(); });
+addEventListener("resize", () => { if (open === "desk") pages.desk.paint(); });
+addEventListener("pc-changed", again);
+setInterval(again, 3000);
+</script>
+</body>
+</html>

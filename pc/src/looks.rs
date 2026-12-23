@@ -96,7 +96,7 @@ fn wear(store: &mut Store, id: &str) -> Option<String> {
             dress[*k] = store.data["idle"][light][*k].clone();
         }
         if dress["px"].is_null() && store.data["idle"][light]["px"].is_array() {
-            dress["px"] = store.data["idle"][light]["px"].clone(); // hidden, not lost: Devices can bring it back
+            dress["px"] = store.data["idle"][light]["px"].clone(); // hidden, not lost: Design can bring it back
         }
         if !store.data["idle"].is_object() {
             store.data["idle"] = json!({});

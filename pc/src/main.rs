@@ -96,7 +96,7 @@ fn main() {
             let handle = t.handle().clone();
             let _ = app.show_window.set(Box::new(move || {
                 let h = handle.clone();
-                let _ = handle.run_on_main_thread(move || open(&h, "/setup"));
+                let _ = handle.run_on_main_thread(move || open(&h, "/lights"));
             }));
             let first = menu(t.handle(), &app)?;
             let picked = app.clone();
@@ -106,7 +106,7 @@ fn main() {
                 .menu(&first)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |h, e| match e.id().as_ref() {
-                    "open" => open(h, "/setup"),
+                    "open" => open(h, "/lights"),
                     "house" => open(h, "/pc/house"),
                     "quit" => {
                         govee::stop();
@@ -122,7 +122,7 @@ fn main() {
                 })
                 .on_tray_icon_event(|tray, e| {
                     if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
-                        open(tray.app_handle(), "/setup");
+                        open(tray.app_handle(), "/lights");
                     }
                 })
                 .build(t)?;
@@ -136,7 +136,7 @@ fn main() {
                 });
             }));
             if !hidden {
-                open(t.handle(), "/setup");
+                open(t.handle(), "/lights");
             }
             Ok(())
         })

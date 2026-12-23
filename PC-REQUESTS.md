@@ -144,3 +144,10 @@ My commits use the same neutral author as the rest of the repo.
 - The owner asked for the gaming side's Lights tab to be remade. It is now our own page (`pc/ui/lights.html`). `pc/ui/hook.js` goes there
   when the shared page opens its Lights screen: by `#lights` in the address, or the `lc-view` event with `"lights"`. Please keep those
   two names. Nothing changes on the house, and the shared Lights screen no longer has to allow for the PC.
+
+## 2026-12-23: the gaming side is down to Lights, Design and Shows
+
+- With the owner's OK the gaming side no longer has Sets, Schedule or Home. Only Shows is still a shared screen. `pc/ui/hook.js` hides
+  `#side > .nav[data-view]`, `#btn-pc`, `#btn-settings` and `#side-status`, and sends the other views to our own pages by the `lc-view`
+  event's names (`home`, `lights`, `layout`, `automations`) and by `#home`, `#lights`, `#house`, `#schedule`. Please keep those names.
+- "Edit the house layout" in the Shows menu now opens our desk page. On the PC it could be called "Move the lights on your desk".

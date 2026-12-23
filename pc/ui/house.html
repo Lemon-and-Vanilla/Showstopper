@@ -24,7 +24,7 @@
 <svg viewBox="0 0 220 130" aria-hidden="true"><path class="home" d="M50 62v62h120V62L110 14z"/><path class="home" d="M98 124V92h24v32zM66 78h20v18H66zM134 78h20v18h-20z"/><g id="bulbs"></g></svg>
 <h1 id="title"></h1>
 <p id="words" role="status"></p>
-<div class="btns"><button class="btn primary" id="again">Try now</button><a class="btn" href="/setup">Go to Gaming</a></div>
+<div class="btns"><button class="btn primary" id="again">Try now</button><a class="btn" href="/lights">Go to Gaming</a></div>
 <p id="where"></p>
 </main>
 <script>
@@ -60,7 +60,7 @@ async function look() {
   }
   $("main").classList.remove("there");
   if (s && !s.server) {
-    say("Where is the house?", "Showstopper doesn't know your server's address yet. Add it on the Modes page.");
+    say("Where is the house?", "Showstopper doesn't know your server's address yet. Add it in Settings, under More, on the Gaming side.");
     $("#again").hidden = true;
     return;
   }

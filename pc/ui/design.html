@@ -3,21 +3,36 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Devices · Showstopper</title>
+<title>Design · Showstopper</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/pc.css">
 <script src="/pc-hook.js"></script>
 <script src="/pc-lights.js"></script>
+<style>
+  .pc-page { padding-bottom: var(--s4); }
+  .pc-page .page-h { align-items: center; flex-wrap: nowrap; margin-bottom: var(--s4); }
+  /* which light: small, so the one being designed gets the room */
+  .devs { flex-wrap: nowrap; gap: var(--s2); margin: 0; min-width: 0; }
+  .dev { grid-template-columns: 48px minmax(0, 1fr); align-items: center; gap: 0 var(--s2); width: auto; min-width: 0; flex: 0 1 auto; padding: 6px var(--s3) 6px 6px; }
+  .dev canvas { width: 48px; height: 32px; aspect-ratio: auto; grid-row: 1 / 3; }
+  .dev b, .dev small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dev small { color: var(--ink2); }
+  #tools { margin-bottom: var(--s3); min-height: 32px; }
+  @media (min-width: 901px) and (max-width: 1240px) { /* the panel leaves little room beside it */
+    .pc-page .page-h { flex-wrap: wrap; gap: var(--s3); } .devs { width: 100%; } .dev { display: block; padding: 6px var(--s3); } .dev small, .dev canvas, #tools .seg .ic { display: none; }
+    #board { --above: 252px; }
+  }
+  #board { max-height: max(280px, 100vh - var(--above, 208px)); }
+  #tools .undo { width: 32px; padding: 0; display: inline-grid; place-items: center; }
+</style>
 </head>
 <body>
 <div class="app has-insp">
 <aside class="side" id="side"><div class="brand"><span class="logo"></span><span>Showstopper</span></div></aside>
 <main class="main-col"><div class="pc-page">
-  <div class="page-h"><div><h1>Devices</h1><p>Design each light, make it move, and choose how it follows music and typing.</p></div><div id="view"></div></div>
-  <div class="devs" id="tabs" role="group" aria-label="Device"></div>
-  <div class="row" id="tools" style="margin-bottom:12px"></div>
-  <svg id="board" role="group" aria-label="The device's lights"></svg>
-  <p class="note" id="hint" role="status" style="margin-top:10px"></p>
+  <div class="page-h"><h1>Design</h1><div class="devs" id="tabs" role="group" aria-label="Light"></div></div>
+  <div class="row" id="tools"></div>
+  <svg id="board" role="group" aria-label="The light, bulb by bulb"></svg>
+  <p class="note" id="hint" role="status" style="margin-top:8px"></p>
 </div></main>
 <aside class="insp" id="panel" aria-label="Colors and settings"></aside>
 </div>
@@ -26,7 +41,7 @@ const board = $("#board");
 const say = (words) => { $("#hint").textContent = words; };
 let told = 0;
 const fail = (e) => { say(e.message); told = performance.now() + 7000; }; // it stays a while before the hint comes back
-let lights = [], mode = "off", test = null, desk = null, id = null, live = false, frame = {}, undo = [], redo = [], effects = [], shelf = { palettes: [], designs: [], looks: [] };
+let lights = [], mode = "off", desk = null, id = null, live = false, frame = {}, undo = [], redo = [], effects = [], shelf = { palettes: [], designs: [], looks: [] };
 let tool = "brush", size = "one", mirror = false, brush = "#ff0000", part = "Everything", tab = "colors", span = "one";
 let grad = { colors: [...PALETTES[1][1]], sharp: false, repeat: "once" }, ends = null, last = "";
 const light = () => lights.find((l) => l.id === id);
@@ -110,7 +125,7 @@ function mayPaint() {
   if (!l) return false;
   if (l.painted) allowed = null;
   if (!l.design || l.painted || allowed === l.id) return true;
-  if (!confirm("This replaces the design you made for this device before. To get that one back instead, press Cancel, then Bring back my design.")) return false;
+  if (!confirm("This replaces the design you made for this light before. To get that one back instead, press Cancel, then Bring back my design.")) return false;
   allowed = l.id;
   return true;
 }
@@ -157,9 +172,8 @@ function dab(i, x, y) {
   covered(i, x, y).forEach((k) => { l.px[k] = brush; });
   paint();
 }
-/** Clicking a light can also pick up its color, or show where it is */
+/** Clicking a light can also pick up its color */
 function other(i) {
-  if (tab === "setup" && test?.id === id && Number.isInteger(test.how)) { keep({ test: i }); return true; }
   if (tool !== "pick") return false;
   brush = live ? "#" + ((frame[id] || "").slice(i * 6, i * 6 + 6) || "000000") : light().px[i];
   tool = "brush";
@@ -272,7 +286,7 @@ board.onpointerdown = (e) => {
   const i = under(e), end = e.target.dataset?.end;
   if (e.button || !light()) return;
   if (!end && i !== undefined && other(+i)) return;
-  if (live) return say("This is what the light shows right now. Pick a tool above to change your design.");
+  if (live) return say("This is what the light shows right now. Pick a tool above to paint.");
   if (tool === "line" || tool === "circle") {
     if (!mayPaint()) return;
     const at = spot(e), before = [...light().px], had = ends, keyed = end || "b";
@@ -337,17 +351,15 @@ addEventListener("keydown", (e) => {
 const TOOLS = [["brush", "Brush", "M4 20c3 0 5-1 5-4l9-10a2 2 0 0 0-3-3L6 13c-3 0-3 4-2 7z"], ["line", "Line gradient", "M5 19 19 5M5 19h.01M19 5h.01M3 19a2 2 0 1 0 4 0 2 2 0 1 0-4 0M17 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0"], ["circle", "Circle gradient", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"], ["pick", "Pick up a color", "M14 6l4 4M12 8l4 4-8 8H4v-4zM15 5a2.8 2.8 0 0 1 4 4"]];
 function tools() {
   const l = light();
-  keepFocus($("#view"), () => $("#view").replaceChildren(seg("view", "What the picture shows", [["design", "Design"], ["live", "Live now"]], live ? "live" : "design", (v) => setLive(v === "live"), false)));
   board.classList.toggle("live", live);
   if (!l) return $("#tools").replaceChildren();
-  const pick = (t) => { tool = t; if (t !== ends?.kind) ends = null; if (live) setLive(false); if (t === "line" || t === "circle") tab = "colors"; drawEnds(); all(); };
-  const undoOne = button("undo", "Undo", () => step(undo, redo)), redoOne = button("redo", "Redo", () => step(redo, undo));
+  const pick = (t) => { tool = t; if (t !== ends?.kind) ends = null; tab = "colors"; if (live) setLive(false); drawEnds(); all(); };
+  const undoOne = button("undo", "", () => step(undo, redo), { "aria-label": "Undo", title: "Undo (Ctrl+Z)" }), redoOne = button("redo", "", () => step(redo, undo), { "aria-label": "Redo", title: "Redo (Ctrl+Y)" });
+  for (const [b, d] of [[undoOne, "M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"], [redoOne, "M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"]]) { b.classList.add("undo"); b.append(icon(d)); }
   undoOne.disabled = !undo.length || live;
   redoOne.disabled = !redo.length || live;
   keepFocus($("#tools"), () => $("#tools").replaceChildren(seg("tool", "Tool", TOOLS, live ? "" : tool, pick, false),
-    ...(tool === "brush" && !live ? [seg("size", "Brush size", [["one", "Small"], ["some", "Medium"], ["many", "Large"]], size, (v) => { size = v; tools(); }, false),
-      button("mirror", "Mirror", () => { mirror = !mirror; tools(); }, { "aria-pressed": mirror, title: "What you paint on one side is painted on the other too" })] : []),
-    html("span", { className: "gap" }), ...(!l.painted && l.design ? [button("back", "Bring back my design", () => keep({ painted: true }))] : []), undoOne, redoOne));
+    html("span", { className: "gap" }), undoOne, redoOne));
 }
 function cards() {
   const shapeWord = { grid: "keys", loop: "lights", ring: "lights", strip: "lights" };
@@ -361,19 +373,9 @@ function cards() {
 // ---- the panel
 const all = () => { tools(); panel(); };
 const panel = () => { keepFocus($("#panel"), fillPanel); hint(); };
-const nameOf = (list, key) => list.find((k) => k[0] === key);
 const save = (body) => api("pc/shelf", body).then((s) => { shelf = s; panel(); }, fail);
-/** A row of colors that can each be changed, with one more or one fewer */
-function stops(key, colors, change) {
-  const put1 = (i, c) => change(colors.map((v, k) => k === i ? c : v));
-  const row = html("div", { className: "stops" }, ...colors.map((c, i) => { const s = anyColor(`${key} ${i}`, c, (v) => put1(i, v), "stop", `Color ${i + 1}`); s.style.background = c; return s; }));
-  if (colors.length < 12) row.append(button(key + " more", "+", () => change([...colors, colors.length % 2 ? "#ffffff" : wheel(Math.random())]), { "aria-label": "Add a color", title: "Add a color" }));
-  if (colors.length > 1) row.append(button(key + " fewer", "−", () => change(colors.slice(0, -1)), { "aria-label": "Take the last color off", title: "Take the last color off" }));
-  return row;
-}
 const myPalettes = (key, value, pick) => paletteGrid(key, value, shelf.palettes, pick, (p) => confirm(`Remove the palette ${p.name}?`) && save({ kind: "palettes", remove: p.id }));
-const bright = (l) => section("", slider("bright", "Brightness", [1, 100, 1], l.brightness, (v) => `${v}%`, (v) => api("control", { ids: [l.id], brightness: v }).then(load, fail)),
-  ...(l.on ? [] : [html("p", { className: "note" }, "This light is off. ", button("on", "Turn on", () => api("control", { ids: [l.id], on: true }).then(load, fail)))]));
+const isOff = (l) => l.on ? [] : [section("", html("p", { className: "note", textContent: "This light is off." }), html("div", { className: "btns" }, button("on", "Turn it on", () => api("control", { ids: [l.id], on: true }).then(load, fail))))];
 
 /** A design laid on a device by where its lights are, so it looks the same on one of another shape */
 function fitted(from, to) {
@@ -395,7 +397,7 @@ const TABS = {
       return put(html("span", { className: "saved" }, put(html("button", { type: "button", className: "fx-card", title: d.name, onclick: use }, cv, html("span", { textContent: d.name })), "design " + d.id),
         button("undesign " + d.id, "×", () => confirm(`Remove the saved design ${d.name}?`) && save({ kind: "designs", remove: d.id }), { "aria-label": `Remove ${d.name}`, title: "Remove" }, "x")), "own " + d.id, { "data-saved": d.name });
     });
-    const bar = html("span", { className: "bar" });
+    const grading = tool === "line" || tool === "circle", bar = html("span", { className: "bar" });
     bar.style.background = barOf(grad.colors, grad.sharp);
     const copyTo = (x) => {
       if ((x.painted || x.design) && !confirm(`This replaces the design on ${x.name}.`)) return;
@@ -405,25 +407,29 @@ const TABS = {
     };
     return [
       section("Where", html("div", { className: "btns" }, ...g.map(([name]) => button("part " + name, name, () => { part = name; panel(); }, { "aria-pressed": name === part || (!groups(l)[part]?.length && name === "Everything") })))),
-      section("Color", swatches("color", brush, (c) => { brush = c; if (tool !== "brush") { tool = "brush"; ends = null; drawEnds(); } if (live) setLive(false); all(); }, [["Off", "#000000"]]), html("div", { className: "btns" }, button("fill", `Fill ${part === "Everything" ? "everything" : part} with it`, () => { ends = null; drawEnds(); fillWith(chosen(l), () => brush); }))),
-      section("Gradient", bar, stops("stop", grad.colors, (colors) => regrad({ colors })),
-        seg("sharp", "How its colors meet", [["smooth", "Smooth"], ["stripes", "Stripes"]], grad.sharp ? "stripes" : "smooth", (v) => regrad({ sharp: v === "stripes" })),
-        seg("repeat", "Past its end", [["once", "Once"], ["again", "Repeat"], ["back", "Back and forth"]], grad.repeat, (v) => regrad({ repeat: v })),
-        html("div", { className: "btns" }, ...Object.keys(WAYS).filter((w) => l.shape !== "strip" || w === "Across" || w === "From the middle").map((w) => button("way " + w, w, () => sweep(w)))),
-        html("p", { className: "note", textContent: "Or pick Line or Circle gradient over the picture and drag from one point to another." })),
-      section("Palettes", myPalettes("palette", grad.colors, (colors) => regrad({ colors })), html("div", { className: "btns" }, button("save palette", "Save these colors", async () => { const name = await askName("Save this palette"); if (name) save({ kind: "palettes", name, colors: grad.colors }); }))),
+      // what the tool in hand uses, and nothing else
+      ...(grading ? [
+        section("Gradient", bar, stops("stop", grad.colors, (colors) => regrad({ colors })),
+          seg("sharp", "How its colors meet", [["smooth", "Smooth"], ["stripes", "Stripes"]], grad.sharp ? "stripes" : "smooth", (v) => regrad({ sharp: v === "stripes" })),
+          seg("repeat", "Past its end", [["once", "Once"], ["again", "Repeat"], ["back", "Back and forth"]], grad.repeat, (v) => regrad({ repeat: v }))),
+        section("Lay it over the light", html("div", { className: "btns" }, ...Object.keys(WAYS).filter((w) => l.shape !== "strip" || w === "Across" || w === "From the middle").map((w) => button("way " + w, w, () => sweep(w))))),
+        section("Palettes", myPalettes("palette", grad.colors, (colors) => regrad({ colors })), html("div", { className: "btns" }, button("save palette", "Save these colors", async () => { const name = await askName("Save this palette"); if (name) save({ kind: "palettes", name, colors: grad.colors }); }))),
+      ] : [
+        section("Color", swatches("color", brush, (c) => { brush = c; tool = "brush"; if (live) setLive(false); all(); }, [["Off", "#000000"]]), html("div", { className: "btns" }, button("fill", `Fill ${part === "Everything" ? "everything" : part} with it`, () => { ends = null; drawEnds(); fillWith(chosen(l), () => brush); }))),
+        section("Brush", seg("size", "Brush size", [["one", "Small"], ["some", "Medium"], ["many", "Large"]], size, (v) => { size = v; panel(); }),
+          html("label", { className: "kv" }, html("span", { textContent: "Paint both sides at once" }), html("span", { className: "switch" }, put(html("input", { type: "checkbox", checked: mirror, onchange: () => { mirror = !mirror; panel(); } }), "mirror"), html("span")))),
+      ]),
       section("Quick changes", html("div", { className: "btns" }, ...Object.entries(QUICK).map(([name, go]) => button("quick " + name, name, () => { ends = null; drawEnds(); go(); panel(); })))),
       section("Saved designs", ...(designs.length ? [html("div", { className: "fx-grid" }, ...designs)] : []),
-        html("div", { className: "btns" }, button("save design", "Save this design", async () => { const name = await askName("Save this design"); if (name) save({ kind: "designs", name, shape: l.shape, px: l.px }); }),
+        html("div", { className: "btns" }, ...(!l.painted && l.design ? [button("back", "Bring back my design", () => keep({ painted: true }))] : []), button("save design", "Save this design", async () => { const name = await askName("Save this design"); if (name) save({ kind: "designs", name, shape: l.shape, px: l.px }); }),
           ...lights.filter((x) => x.id !== l.id).map((x) => button("copy " + x.id, `Copy to ${x.name}`, () => copyTo(x))))),
-      bright(l),
     ];
   },
   effects(l) {
     const across = desk?.on === true, whole = span === "all", fx = whole ? (across ? { kind: "show", ...desk } : {}) : l.fx || {}, covered = across && !whole;
     const set = (next) => { if (!live) setLive(true); return whole ? send("pc/across", { on: !!next, ...next }) : keep({ fx: next }); };
     const send = (path, body) => { const mine = ++edits; saving = saving.then(() => api(path, body)).then((s) => { if (mine === edits) take(s); }, fail); };
-    const parts = [section("", seg("span", "Where the effect goes", [["one", "This device"], ["all", "Whole desk"]], span, (v) => { span = v; panel(); }))];
+    const parts = [section("", seg("span", "Where the effect goes", [["one", "This light"], ["all", "Whole desk"]], span, (v) => { span = v; panel(); }))];
     if (covered) parts.push(section("", html("p", { className: "note", textContent: "One effect is running across the whole desk. Picking one here stops it." }), html("div", { className: "btns" }, button("uncover", "Stop it", () => send("pc/across", { on: false })))));
     const kind = covered ? "" : fx.kind;
     if (!whole) {
@@ -454,18 +460,6 @@ const TABS = {
     if (!whole) parts.push(section("Your PC", html("div", { className: "fx-grid" }, fxCard("busy", "How hard it works", "busy", kind === "busy", () => set({ kind: "busy" }))), html("p", { className: "note", textContent: "Blue when the processor rests, through green and yellow, to red when it's working flat out." })));
     return parts;
   },
-  music(l) {
-    const own = OWN_COLORS.includes(l.music), to = async (m) => { try { if (m === "off" || !(await api("pc/settings")).playing || confirm("This will stop the show.")) { await api("pc/settings", { mode: m }); await load(); } } catch (e) { fail(e); } }, look = nameOf(LOOKS, l.music);
-    const palette = l.palette || grad.colors;
-    return [section("", html("div", { className: "btns" }, button("music", mode === "music" ? "Turn music lights off" : "Turn music lights on", () => to(mode === "music" ? "off" : "music"), {}, mode === "music" ? "btn" : "btn primary"))),
-      section("Look", html("div", { className: "fx-grid" }, ...LOOKS.map(([key, name, what]) => fxCard("look " + key, name, "look:" + key, l.music === key, () => keep({ music: key }), what))), html("p", { className: "note", textContent: (look?.[2] || "") + "." })),
-      section("Colors", seg("colors", "Colors with music", [["own", own ? "Its own" : "My design"], ["rainbow", "Rainbow"], ["palette", "Palette"]], l.colors, (v) => keep(v === "palette" ? { colors: v, palette } : { colors: v })),
-        ...(l.colors === "palette" ? [stops("mp", palette, (p) => keep({ palette: p })), myPalettes("music palette", palette, (p) => keep({ palette: p }))] : [])),
-      section("Follows", seg("hear", "Part of the sound", [["bass", "Bass"], ["voice", "Vocals"], ["high", "High"], ["all", "All"]], l.hear, (v) => keep({ hear: v })),
-        html("p", { className: "note", textContent: l.music === "bars" ? "Pitch bars always show every pitch." : "Give each device its own part of the sound." })),
-      section("Fine tuning", slider("gain", "How strongly it reacts", [.2, 3, .1], l.gain, (v) => `${v.toFixed(1)}×`, (v) => keep({ gain: v })), slider("glow", "Glow when it's quiet", [0, .6, .02], l.glow, (v) => `${Math.round(v * 100)}%`, (v) => keep({ glow: v })),
-        slider("pace", "How fast it moves", [.25, 3, .05], l.pace, (v) => `${v.toFixed(2)}×`, (v) => keep({ pace: v })))];
-  },
   typing(l) {
     const t = l.typing, set = (more) => keep({ typing: { kind: "ripple", color: "#ffffff", colors: "own", speed: 1, blend: "normal", strength: 1, ...t, ...more } }), tone = t?.colors || "own", palette = t?.palette || grad.colors;
     return [section("When you press a key", html("div", { className: "fx-grid" }, fxCard("typing off", "Nothing", "", !t, () => keep({ typing: null })), ...Object.entries(TYPING).map(([k, name]) => fxCard("typing " + k, name, "typing:" + k, t?.kind === k, () => set({ kind: k })))),
@@ -476,26 +470,6 @@ const TABS = {
           html("p", { className: "note", textContent: BLENDS[t.blend || "normal"][1] }), put(html("p", { className: "note warn", role: "status", hidden: true }), "blend warning")),
         section("", slider("strength", "Strength", [5, 100, 5], Math.round((t.strength ?? 1) * 100), (v) => `${v}%`, (v) => set({ strength: v / 100 })),
           slider("tspeed", "Speed", [.2, 4, .1], t.speed ?? 1, (v) => `${v.toFixed(1)}×`, (v) => set({ speed: v })))] : [])];
-  },
-  setup(l) {
-    const parts = [], n = l.px.length, round = l.shape === "ring" || l.shape === "loop", turn = (by) => keep({ turn: (l.turn + by + n) % n });
-    const testing = (how) => test?.id === l.id && test.how === how, one = test?.id === l.id && Number.isInteger(test.how), order = shapes.map((x) => x.i);
-    const next = (by) => keep({ test: order[(order.indexOf(one ? test.how : order[0]) + by + order.length) % order.length] });
-    parts.push(section("Find it", html("div", { className: "btns" }, button("blink", testing("blink") ? "Stop blinking" : "Blink this device", () => keep({ test: testing("blink") ? false : "blink" }), { "aria-pressed": testing("blink") }),
-      button("one", one ? "Stop" : "One light at a time", () => keep({ test: one ? false : order[0] }), { "aria-pressed": one }),
-      ...(round || l.header ? [button("test", testing("round") ? "Stop the test" : "Run a light around it", () => keep({ test: testing("round") ? false : "round" }), { "aria-pressed": testing("round") })] : [])),
-      ...(one ? [html("div", { className: "btns" }, button("prev", "◀ Back", () => next(-1)), button("next", "Next ▶", () => next(1))), html("p", { className: "note", textContent: `Only "${shapes.find((x) => x.i === test.how)?.name}" is on. You can also click a light in the picture.` })] : [])));
-    if (round) parts.push(section("Match the real one", html("p", { className: "note", textContent: "Paint one light. If a different one lights up, turn the picture until they match." }),
-      html("div", { className: "btns" }, button("less", "Turn ↺", () => turn(1)), button("more", "Turn ↻", () => turn(-1)), button("flip", "Other way round", () => keep({ flip: !l.flip }), { "aria-pressed": l.flip }))));
-    if (l.header) {
-      const count = put(html("input", { type: "number", min: 1, max: 120, value: l.leds, ariaLabel: "Number of lights on it" }), "leds");
-      count.onchange = () => !count.value || !count.checkValidity() ? count.value = l.leds : api("pc/settings", { light: l.id, leds: +count.value }).then(() => setTimeout(() => load().catch(fail), 1500), fail);
-      parts.push(section("Number of lights on it", count));
-    }
-    if (l.zones) parts.push(section("Number of lights", html("div", { className: "btns" }, ...l.zones.map((z) => button("zones " + z, z, () => api("pc/settings", { light: l.id, leds: z }).then(load, fail), { "aria-pressed": z === l.leds })))));
-    if (l.fps) parts.push(section("How often it changes", slider("fps", "Updates a second", [10, 30, 1], l.fps, (v) => v, (v) => keep({ fps: v })), html("p", { className: "note", textContent: "Run the light around and find the speed that looks smoothest. If it skips or falls behind, go lower." })));
-    if (l.online === false) parts.push(section("", html("p", { className: "note", textContent: "This light isn't answering." })));
-    return parts;
   },
 };
 const MOVES = { flow: "Flow", breathe: "Breathe", shimmer: "Shimmer", twinkle: "Twinkle", ripple: "Ripple", wave: "Wave", comet: "Comet", hue: "Color drift" };
@@ -556,16 +530,16 @@ function sayMix() {
 function fillPanel() {
   const l = light(), box = $("#panel");
   if (!l) return box.replaceChildren(section("", html("p", { className: "note", textContent: "No lights found yet. Is OpenRGB running?" })));
-  if (tab === "typing" && l.shape !== "grid") tab = "colors";
-  const names = [["colors", "Colors"], ["effects", "Effects"], ["music", "Music"], ...(l.shape === "grid" ? [["typing", "Typing"]] : []), ["setup", "Set up"]];
-  box.replaceChildren(html("div", { className: "seg-top" }, seg("panel", "Panel", names, tab, (v) => { tab = v; panel(); box.scrollTop = 0; })), ...TABS[tab](l));
+  if (tab === "typing" && l.shape !== "grid") { tab = "colors"; if (live) return setLive(false); }
+  const names = [["colors", "Colors"], ["effects", "Effects"], ...(l.shape === "grid" ? [["typing", "Typing"]] : [])];
+  box.replaceChildren(html("div", { className: "seg-top" }, seg("panel", "Panel", names, tab, (v) => { tab = v; setLive(v !== "colors"); box.scrollTop = 0; })), ...isOff(l), ...TABS[tab](l));
   if (tab === "typing" && l.typing) askMixes(l);
   if (tab === "effects") askMoves(l);
   drawMoving();
 }
 function hint() {
   if (performance.now() < told) return;
-  const busy = { screen: "Immersive mode is on", music: "Music lights are on" }[mode], how = { brush: "Pick a color, then click or drag over the lights.", line: "Drag from one point to another: the gradient runs between them. Drag the dots to adjust it.", circle: "Drag from the middle outward. Drag the dots to adjust it.", pick: "Click a light to pick up its color." }[tool];
+  const busy = { screen: "Immersive is on", music: "Music lights are on" }[mode], how = { brush: "Pick a color, then click or drag over the lights.", line: "Drag from one point to another: the gradient runs between them. Drag the dots to adjust it.", circle: "Drag from the middle outward. Drag the dots to adjust it.", pick: "Click a light to pick up its color." }[tool];
   say(live ? "This is what the light shows right now." : `${busy ? `${busy}, so your design shows when it's off. ` : ""}${how}${tool === "pick" ? "" : " It saves by itself."}`);
 }
 function setLive(on) { live = on; paint(); drawEnds(); all(); }
@@ -576,7 +550,7 @@ function take(s, news) {
   if (now === last) return; // nothing new: the page stays as it is
   last = now;
   const before = light(), was = before && `${before.id} ${before.shape} ${before.px.length}`;
-  ({ lights, mode, test, desk_fx: desk } = s);
+  ({ lights, mode, desk_fx: desk } = s);
   id = (lights.find((l) => l.id === asked) || lights[0])?.id ?? null;
   const l = light();
   if (l && `${l.id} ${l.shape} ${l.px.length}` === was) {

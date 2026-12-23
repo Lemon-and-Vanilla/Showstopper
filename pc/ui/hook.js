@@ -6,13 +6,17 @@
   const PC = "http://127.0.0.1:8377";
   const local = location.hostname === "127.0.0.1";
 
+  // pages that are gone: what they did is on these now
+  const MOVED = { "/setup": "/lights", "/pc": "/lights", "/devices": "/design", "/find": "/settings" };
+  if (local && MOVED[location.pathname]) return location.replace(MOVED[location.pathname] + location.hash);
+
   // ask before a show takes over from immersive mode or music lights
   if (local) {
     const plain = window.fetch.bind(window);
     window.fetch = async (path, options) => {
-      // Find lights on the Lights screen searches the network for the house's lights; here it opens the page that blinks ours
+      // Find lights on the shared screens searches the network for the house's lights; here it opens the page that blinks ours
       if (path === "/api/find-lights") {
-        location.href = "/find";
+        location.href = "/settings";
         return new Promise(() => {});
       }
       if (path === "/api/player/play" && options?.body && JSON.parse(options.body).output) {
@@ -32,10 +36,13 @@
     // shortcut: goes by those two waits, until the screens take the pace from /api/live (asked for in PC-REQUESTS.md)
     let asked = false;
     if (location.pathname === "/") {
-      // the PC has a Lights screen of its own (lights.html): whatever opens the shared one ends up there
-      const ours = () => location.replace("/lights");
-      if (location.hash === "#lights") ours();
-      document.addEventListener("lc-view", (e) => { if (e.detail === "lights") ours(); });
+      // only Shows is shared: whatever opens another of the shared screens ends up on the PC's own page for it
+      const OURS = { "": "/lights", "#home": "/lights", "#lights": "/lights", "#schedule": "/lights", "#house": "/settings#desk" };
+      if (location.hash in OURS) return location.replace(OURS[location.hash]);
+      const views = { home: "/lights", lights: "/lights", automations: "/lights", layout: "/settings#desk" };
+      let shows = false; // (Home is shown for a moment while the page starts)
+      document.addEventListener("lc-view", (e) => { if (e.detail === "shows") shows = true; else if (shows || e.detail !== "home") location.replace(views[e.detail]); });
+      document.addEventListener("click", (e) => { if (e.target.closest?.("#btn-settings")) { e.stopImmediatePropagation(); location.href = "/settings"; } }, true);
       const later = window.setTimeout.bind(window);
       window.setTimeout = (go, ms, ...more) => {
         if (asked && (ms === 400 || ms === 120)) {
@@ -119,7 +126,7 @@
       { label: "Brightness", row: [25, 50, 75, 100].map((v) => [`${v}%`, set({ brightness: v }), ids.every((i) => states[i]?.brightness === v)]) },
       l?.fx && { text: "Stop its effect", go: () => ask("pc/devices", { id, fx: null }) },
       l && { text: blinks ? "Stop blinking" : "Blink it", go: () => ask("pc/devices", { id, test: blinks ? false : "blink" }) },
-      l && !(location.pathname === "/devices" && decodeURIComponent(location.hash.slice(1)) === id) && { text: "Design it on Devices", go: goTo("/devices#" + encodeURIComponent(id)) }];
+      l && !(location.pathname === "/design" && decodeURIComponent(location.hash.slice(1)) === id) && { text: "Design it", go: goTo("/design#" + encodeURIComponent(id)) }];
   }
   /** The page's own `items` first, then the light's, or what fits anywhere */
   async function showMenu(e, id, items = []) {
@@ -138,7 +145,7 @@
     if (e.defaultPrevented || e.target.closest?.("textarea, [contenteditable], input:not([type=range], [type=color], [type=checkbox], [type=radio], [type=file])") || String(getSelection())) return;
     if (!local) {
       e.preventDefault();
-      return openMenu(e.clientX, e.clientY, [{ text: "Back", go: () => history.back() }, refresh, { line: true }, { text: "Go to Gaming", go: goTo(PC + "/setup") }]);
+      return openMenu(e.clientX, e.clientY, [{ text: "Back", go: () => history.back() }, refresh, { line: true }, { text: "Go to Gaming", go: goTo(PC + "/lights") }]);
     }
     const saved = e.target.closest?.("[data-saved]"), own = saved ? [{ title: saved.dataset.saved }, ...[...saved.querySelectorAll("button")].map((b, i) => ({ text: i ? b.title || b.textContent : "Use it", go: () => b.click() }))] : [];
     showMenu(e, saved ? undefined : e.target.closest?.("[data-light]")?.dataset.light, own);
@@ -148,12 +155,10 @@
   const ICONS = {
     house: "M4 11 12 4l8 7v9H4zM10 20v-5h4v5",
     gaming: "M6 8h12a4 4 0 0 1 4 4v1a4 4 0 0 1-7 2.6h-6A4 4 0 0 1 2 13v-1a4 4 0 0 1 4-4zM7 10.5v3M5.5 12h3M16 11h.01M18 13h.01",
-    setup: "M3 5h18v11H3zM9 20h6M12 16v4",
-    devices: "M2 8h20v9H2zM5 11h.01M8 11h.01M11 11h.01M14 11h.01M17 11h2M7 14h9",
-    modes: "M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4",
+    design: "M4 20c3 0 5-1 5-4l9-10a2 2 0 0 0-3-3L6 13c-3 0-3 4-2 7z",
+    settings: "M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4",
     lights: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3 11v1h6v-1a6 6 0 0 0-3-11z",
     shows: "M4 6h16v12H4zM10 9l5 3-5 3z",
-    sets: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   };
   const button = (className, name, text, href) => {
     const b = document.createElement("button");
@@ -197,19 +202,17 @@
     const toggle = document.createElement("div");
     toggle.className = "pc-switch";
     const house = button("", "house", "House", local ? "/pc/house" : "/");
-    const gaming = button("", "gaming", "Gaming", (local ? "" : PC) + "/setup");
+    const gaming = button("", "gaming", "Gaming", (local ? "" : PC) + "/lights");
     (local ? gaming : house).setAttribute("aria-current", "true");
     toggle.append(house, gaming);
     side.querySelector(".brand").after(toggle);
     if (!local) return;
 
-    // the gaming menu: the schedule and the home page belong to the house, so they are not in it,
-    // and neither is adding a light by its address
-    style.textContent += '#btn-add, #insp [data-do="add"], #side .nav[data-view="home"], #side .nav[data-view="schedule"], #side .nav .k { display: none }';
-    const item = ([name, text, href]) => button(location.pathname === href || (name === "lights" && location.pathname === "/find") ? "nav on" : "nav", name, text, href);
-    const ours = [["setup", "My setup", "/setup"], ["modes", "Modes", "/pc"], ["devices", "Devices", "/devices"]].map(item);
-    const first = side.querySelector(".nav[data-view]");
-    if (first) first.before(...ours);
-    else toggle.after(...ours, ...[["lights", "Lights", "/lights"], ["shows", "Shows", "/#shows"], ["sets", "Sets", "/#house"]].map(item));
+    // the gaming menu, the same on every page; the shared screens' own is hidden
+    style.textContent += '#side > .nav[data-view], #btn-pc, #btn-settings, #side-status { display: none }';
+    const item = ([name, text, href]) => { const b = button("nav", name, text, href); if ((location.pathname === "/" ? "/#shows" : location.pathname) === href) { b.classList.add("on"); b.setAttribute("aria-current", "page"); } return b; };
+    toggle.after(...[["lights", "Lights", "/lights"], ["design", "Design", "/design"], ["shows", "Shows", "/#shows"]].map(item));
+    const settings = item(["settings", "Settings", "/settings"]);
+    if (side.querySelector(".grow")) side.append(settings); else side.append(make("div", { className: "grow" }), settings);
   });
 })();

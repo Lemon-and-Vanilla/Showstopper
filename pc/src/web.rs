@@ -15,11 +15,9 @@ use std::time::Instant;
 
 pub const PORT: u16 = 8377;
 static SCREENS: Dir = include_dir!("$CARGO_MANIFEST_DIR/web-dist");
-const PC_PAGE: &str = include_str!("../ui/pc.html");
+const DESIGN_PAGE: &str = include_str!("../ui/design.html");
+const SETTINGS_PAGE: &str = include_str!("../ui/settings.html");
 const LIGHTS_PAGE: &str = include_str!("../ui/lights.html");
-const SETUP_PAGE: &str = include_str!("../ui/setup.html");
-const DEVICES_PAGE: &str = include_str!("../ui/devices.html");
-const FIND_PAGE: &str = include_str!("../ui/find.html");
 const HOUSE_PAGE: &str = include_str!("../ui/house.html");
 const PC_LIGHTS: &str = include_str!("../ui/lights.js");
 const PC_STYLE: &str = include_str!("../ui/pc.css");
@@ -557,12 +555,11 @@ pub fn handle(app: &Arc<App>, method: &str, url: &str, body: &[u8]) -> Reply {
             let dir = lock(&app.store).dir.clone(); // a big song is read without holding up the lights
             media(&dir, name)
         }
-        ["pc"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: PC_PAGE.into() },
-        ["setup"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: SETUP_PAGE.into() },
         ["pc", "house"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: HOUSE_PAGE.into() },
-        ["devices"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: DEVICES_PAGE.into() },
-        ["lights"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: LIGHTS_PAGE.into() },
-        ["find"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: FIND_PAGE.into() },
+        ["design"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: DESIGN_PAGE.into() },
+        ["settings"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: SETTINGS_PAGE.into() },
+        // (hook.js sends the old addresses on)
+        ["lights" | "setup" | "pc" | "devices" | "find"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: LIGHTS_PAGE.into() },
         ["pc-lights.js"] if method == "GET" => Reply { status: 200, kind: kind_of("x.js"), body: PC_LIGHTS.into() },
         ["pc.css"] if method == "GET" => Reply { status: 200, kind: kind_of("x.css"), body: PC_STYLE.into() },
         ["pc-hook.js"] if method == "GET" => Reply { status: 200, kind: kind_of("x.js"), body: PC_HOOK.into() },

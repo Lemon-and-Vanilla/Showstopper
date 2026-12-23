@@ -1,10 +1,15 @@
 # Showstopper on the PC
 
 A tray app that runs this PC's lights: shows made here, house shows that include the PC, screen-following
-(immersive mode) and music lights. `/setup` is the desk, drawn or as a photo, with the lights on it; `/pc` the modes
-and the looks saved for the whole desk; `/devices` the editor for each device's colors, effects, music and typing light;
-`/lights` every light, large and live, with its switch, brightness and color, and the saved looks; `/find` (from Lights) blinks
-lights to see where they are. Shows and Sets are the same screens as the house's (`web/`), served from 127.0.0.1:8377.
+(immersive mode) and music lights. The gaming side has three screens and Settings:
+
+- `/lights`: every light, large and live, with its switch and brightness; what drives them (your colors, Immersive, Music) with
+  what each has to set; and the saved looks.
+- `/design`: one light, bulb by bulb: painting, gradients, effects and the typing light.
+- `/#shows`: the same show editor as the house's (`web/`).
+- `/settings`: finding the lights and how many there are (`#lights`), where they are on the desk (`#desk`), and the rest (`#more`).
+
+Everything is served from 127.0.0.1:8377. `ui/hook.js` is on every page: the menu, the right-click menu, and the old addresses.
 
 ## Build
 

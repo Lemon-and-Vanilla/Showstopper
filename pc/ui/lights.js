@@ -80,6 +80,14 @@ const PALETTES = [["Rainbow", ["#ff0000", "#ffb000", "#38ff00", "#00ffd0", "#004
   ["Fire", ["#ff0000", "#ff5000", "#ffb400"]], ["Aurora", ["#00ff6a", "#00d0ff", "#7a00ff"]], ["Candy", ["#ff0080", "#ff70c0", "#40c8ff"]], ["Forest", ["#00ff2a", "#7dff00", "#008a2e"]], ["Lava lamp", ["#7a00ff", "#ff00c8", "#ff5a00"]],
   ["Ice", ["#ffffff", "#80d8ff", "#0060ff"]], ["Gold", ["#ff8c00", "#ffd060", "#ff5a00"]], ["Vapor", ["#ff00d4", "#7a3cff", "#00e5ff"]], ["Christmas", ["#ff0000", "#00ff20", "#ffffff"]]];
 const barOf = (colors, sharp) => colors.length < 2 ? colors[0] : `linear-gradient(90deg, ${sharp ? colors.map((c, i) => `${c} ${i / colors.length * 100}% ${(i + 1) / colors.length * 100}%`).join() : colors.join()})`;
+/** A row of colors that can each be changed, with one more or one fewer */
+function stops(key, colors, change) {
+  const put1 = (i, c) => change(colors.map((v, k) => k === i ? c : v));
+  const row = html("div", { className: "stops" }, ...colors.map((c, i) => { const s = anyColor(`${key} ${i}`, c, (v) => put1(i, v), "stop", `Color ${i + 1}`); s.style.background = c; return s; }));
+  if (colors.length < 12) row.append(button(key + " more", "+", () => change([...colors, colors.length % 2 ? "#ffffff" : wheel(Math.random())]), { "aria-label": "Add a color", title: "Add a color" }));
+  if (colors.length > 1) row.append(button(key + " fewer", "−", () => change(colors.slice(0, -1)), { "aria-label": "Take the last color off", title: "Take the last color off" }));
+  return row;
+}
 /** Palettes to pick from: the ready-made ones and the owner's own. `drop` takes one of the owner's off. */
 function paletteGrid(key, value, mine, pick, drop) {
   const same = JSON.stringify(value);
