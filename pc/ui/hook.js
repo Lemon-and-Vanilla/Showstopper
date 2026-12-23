@@ -210,6 +210,8 @@
 
     // the gaming menu, the same on every page; the shared screens' own is hidden
     style.textContent += '#side > .nav[data-view], #btn-pc, #btn-settings, #side-status { display: none }';
+    // what only the house's server can do: it does nothing here
+    style.textContent += '#sh-auto, #sh-versions, #sh-import-btn, #sh-export, #sh-scene, #sh-sync, [data-show="import"], [data-show="export"], .fld:has(> .btns > [data-bars]) { display: none !important }';
     const item = ([name, text, href]) => { const b = button("nav", name, text, href); if ((location.pathname === "/" ? "/#shows" : location.pathname) === href) { b.classList.add("on"); b.setAttribute("aria-current", "page"); } return b; };
     toggle.after(...[["lights", "Lights", "/lights"], ["design", "Design", "/design"], ["shows", "Shows", "/#shows"]].map(item));
     const settings = item(["settings", "Settings", "/settings"]);

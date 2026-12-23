@@ -34,6 +34,11 @@ fn house() -> (String, Arc<Mutex<House>>) {
             let mut body = String::new();
             let _ = r.as_reader().read_to_string(&mut body);
             let body: Value = serde_json::from_str(&body).unwrap_or_default();
+            if path.starts_with("/media/") {
+                let (code, song) = if lock(&house).fail.iter().any(|f| path.starts_with(f.0)) { (500, "") } else { (200, "fLaC song") };
+                let _ = r.respond(tiny_http::Response::from_string(song).with_status_code(code));
+                continue;
+            }
             let failing = lock(&house).fail.iter_mut().find(|f| path.starts_with(f.0) && f.1 > 0).map(|f| f.1 -= 1).is_some();
             let answer = match path.as_str() {
                 _ if failing => None,
@@ -52,7 +57,8 @@ fn house() -> (String, Arc<Mutex<House>>) {
                     a["server_ms"] = json!(now_ms());
                     Some(a)
                 }
-                "/api/pc/show/s1" => Some(lock(&house).show.clone()),
+                "/api/pc/analysis/s1" => Some(json!({"analysis": {"bpm": 120}})),
+                "/api/pc/show/s1" | "/api/shows/s1" => Some(lock(&house).show.clone()),
                 "/api/devices" => Some(json!({"devices": [{"id": "pc-x", "room": "PC"}, {"id": "porch", "room": "Outside"}]})),
                 "/api/layout" => Some(json!({"fixtures": [{"id": "pc-x", "deviceId": "pc-x", "type": "string", "count": 4, "points": [[0, 0], [100, 0]]}]})),
                 "/api/groups" => Some(json!([])),
@@ -183,5 +189,45 @@ fn the_server_counts_as_there_without_openrgb_and_as_gone_when_it_is() {
     assert_eq!(door(), json!({"server": "http://127.0.0.1:9", "there": false}));
     lock(&app.store).data["settings"]["server"] = json!(base);
     assert_eq!(door(), json!({"server": base, "there": true}));
+    done(app);
+}
+
+#[test]
+fn a_copied_house_show_brings_its_song_and_a_bad_answer_changes_nothing() {
+    let (base, house) = house();
+    let app = pc("copy", &base, true);
+    let copy = |replace: bool| house::pc_api(&app, "POST", &["house", "copy"], &json!({"id": "s1", "replace": replace})).status;
+    let song = |name: &str| lock(&house).show["audio"] = json!(format!("/media/{name}"));
+    let saved = || lock(&app.store).data["shows"]["s1"].clone();
+    let media = lock(&app.store).dir.join("media");
+    let files = || std::fs::read_dir(&media).unwrap().count();
+    lock(&house).show["rooms"] = json!(["Outside"]);
+    lock(&house).show["clips"][0]["track"] = json!("porch");
+    lock(&house).show["clips"][1]["track"] = json!("pc-x");
+
+    // names that would leave the folder, or run as a page
+    for bad in ["../data.json", "..", "a/b.mp3", "a%2Fb.mp3", "page.html", ""] {
+        song(bad);
+        assert_eq!(copy(false), 502, "{bad}");
+    }
+    song("song-1.flac");
+    lock(&house).fail = vec![("/media/", 1)];
+    assert_eq!(copy(false), 502); // no show without its song
+    assert!(saved().is_null() && files() == 0);
+
+    lock(&house).fail.clear();
+    assert_eq!(copy(false), 200);
+    let show = saved();
+    assert_eq!((&show["clips"][0]["track"], &show["clips"][1]["track"], &show["rooms"]), (&json!("all"), &json!("pc-x"), &Value::Null));
+    assert_eq!(std::fs::read(media.join("song-1.flac")).unwrap(), b"fLaC song");
+    assert_eq!(lock(&app.store).data["analysis"]["s1"]["bpm"], 120);
+
+    // the owner's changes stay until they say to replace them
+    lock(&app.store).data["shows"]["s1"]["name"] = json!("mine");
+    assert_eq!((copy(false), &saved()["name"]), (409, &json!("mine")));
+    lock(&house).show["clips"] = json!([1]);
+    assert_eq!((copy(true), &saved()["name"]), (502, &json!("mine")));
+    lock(&house).show["clips"] = json!([]);
+    assert_eq!((copy(true), &saved()["name"]), (200, &Value::Null));
     done(app);
 }

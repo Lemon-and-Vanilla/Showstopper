@@ -25,6 +25,7 @@ Control switched on in the Govee app.
 Run `showstopper-pc.exe` (`--hidden`: tray only; `--headless`: no tray or window, for testing).
 OpenRGB must be running with its SDK server on. Data is in `%APPDATA%\Showstopper`: `data.json`, the copy before it
 (`data.json.bak`), one copy a day for a week (`days/`), and `log.txt`, which says what went wrong and when.
+Songs and pictures are in `media/`; at the start, those that neither the settings nor any copy of them names are deleted.
 
 Try the screens without touching a real light (pretend keyboard, fan and backlight, its own data folder):
 

@@ -50,6 +50,7 @@ fn kind_of(name: &str) -> &'static str {
         "wav" => "audio/wav",
         "ogg" => "audio/ogg",
         "m4a" => "audio/mp4",
+        "flac" => "audio/flac",
         "json" => "application/json",
         _ => "application/octet-stream",
     }
@@ -253,6 +254,7 @@ fn upload(store: &Store, stem: &str, data: &Value) -> Result<String, &'static st
         "audio/wav" | "audio/x-wav" => "wav",
         "audio/ogg" => "ogg",
         "audio/mp4" | "audio/x-m4a" | "audio/aac" => "m4a",
+        "audio/flac" | "audio/x-flac" => "flac",
         _ => return Err("That kind of file isn't supported."),
     };
     let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| "That file couldn't be read.")?;
@@ -263,7 +265,7 @@ fn upload(store: &Store, stem: &str, data: &Value) -> Result<String, &'static st
 }
 
 pub fn is_media(name: &str) -> bool {
-    matches!(name.rsplit('.').next(), Some("jpg" | "png" | "mp3" | "wav" | "ogg" | "m4a"))
+    matches!(name.rsplit('.').next(), Some("jpg" | "png" | "mp3" | "wav" | "ogg" | "m4a" | "flac"))
 }
 
 fn media(dir: &std::path::Path, name: &str) -> Reply {
@@ -716,6 +718,12 @@ mod tests {
         assert_eq!(call(&app, "GET", "/media/..", Value::Null).0, 404);
         std::fs::write(lock(&app.store).dir.join("media/x.html"), "<script>").unwrap();
         assert_eq!(call(&app, "GET", "/media/x.html", Value::Null).0, 404);
+        let id = call(&app, "POST", "/api/shows", json!({"name": "s"})).1["id"].as_str().unwrap().to_string();
+        let song = |kind: &str| call(&app, "POST", &format!("/api/shows/{id}/audio"), json!({"data": format!("data:{kind};base64,ZkxhQw=="), "name": "s", "duration": 5}));
+        assert_eq!(song("text/html").0, 400);
+        let url = song("audio/flac").1["audio"].as_str().unwrap().to_string();
+        let got = handle(&app, "GET", &url, b"");
+        assert_eq!((got.status, got.kind, got.body), (200, "audio/flac", b"fLaC".to_vec()));
         call(&app, "POST", "/api/control", json!({"ids": ["pc-jrainbow1"], "on": false}));
         assert_eq!(call(&app, "POST", "/api/devices/pc-jrainbow1/control", json!({"brightness": 50})).1["on"], true);
     }

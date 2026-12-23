@@ -64,6 +64,23 @@ impl Store {
         all.iter().rev().skip(7).for_each(|old| { let _ = std::fs::remove_file(old); });
     }
 
+    /// Delete songs and pictures that nothing names any more: not the settings, nor any copy of them that could be put
+    /// back. One from the last day is left, and all of them when a copy can't be read.
+    pub fn clear_media(&self) {
+        let files = |dir: PathBuf| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| p.is_file());
+        let mut known = self.data.to_string();
+        for copy in files(self.dir.clone()).chain(files(self.dir.join("days"))).filter(|p| p.extension().is_some_and(|e| e == "json" || e == "bak")) {
+            let Ok(text) = std::fs::read(copy) else { return };
+            known += &String::from_utf8_lossy(&text);
+        }
+        let old = |p: &PathBuf| p.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() > 86_400));
+        for f in files(self.dir.join("media")).filter(old) {
+            if f.file_name().and_then(|n| n.to_str()).is_some_and(|n| crate::web::is_media(n) && !known.contains(n)) {
+                let _ = std::fs::remove_file(f);
+            }
+        }
+    }
+
     pub fn save(&self) -> io::Result<()> {
         let done = self.write();
         log::note("saving", &done.as_ref().map_or_else(|e| format!("The settings couldn't be saved: {e}"), |_| "The settings are being saved.".into()));
@@ -107,6 +124,27 @@ mod tests {
         assert!(days[6].starts_with(&log::today()));
         std::fs::remove_file(dir.join("data.json")).unwrap();
         assert_eq!(Store::open(dir.clone()).unwrap().data["settings"]["away"], 5);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_old_media_that_no_copy_names_is_cleared() {
+        let dir = std::env::temp_dir().join(format!("showstopper-store-{}", new_id()));
+        let mut s = Store::open(dir.clone()).unwrap();
+        s.data["photo_layout"] = json!({"background": "/media/photo-1.jpg"});
+        std::fs::create_dir_all(dir.join("days")).unwrap();
+        std::fs::write(dir.join("days/2020-01-01.json"), r#"{"shows":{"a":{"audio":"/media/day.mp3"}}}"#).unwrap();
+        std::fs::write(dir.join("data.json.bak"), r#"{"shows":{"a":{"audio":"/media/bak.mp3"}}}"#).unwrap();
+        for name in ["photo-1.jpg", "day.mp3", "bak.mp3", "gone.mp3", "notes.txt", "new.mp3"] {
+            let f = std::fs::File::create(dir.join("media").join(name)).unwrap();
+            if name != "new.mp3" {
+                f.set_modified(SystemTime::now() - std::time::Duration::from_secs(200_000)).unwrap();
+            }
+        }
+        s.clear_media();
+        let mut left: Vec<_> = std::fs::read_dir(dir.join("media")).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["bak.mp3", "day.mp3", "new.mp3", "notes.txt", "photo-1.jpg"]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

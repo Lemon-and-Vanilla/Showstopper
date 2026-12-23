@@ -157,3 +157,11 @@ My commits use the same neutral author as the rest of the repo.
 - The PC now has 18 ready-made scenes of its own (aurora, lava lamp, fire, rain and so on, `pc/src/scenes.rs`). Each is a small function of
   place, time and colors, so the engine could take them over for the house and for shows. Not needed now: the owner said
   effects for the whole room could come down the road. Nothing has to change for the PC.
+
+## 2026-12-23: buttons in Shows that only the house can do
+
+- The PC doesn't answer Auto show, Earlier versions, Import, Export, Save as scene, Music sync or "A beat earlier / later". `pc/ui/hook.js`
+  hides them on the PC by `#sh-auto`, `#sh-versions`, `#sh-import-btn`, `#sh-export`, `#sh-scene`, `#sh-sync`, `[data-show="import"]`,
+  `[data-show="export"]` and `[data-bars]`: please keep those names.
+- The search bar for actions still lists them, and there they only give a message. Could `commands.ts` leave out an action whose button is hidden?
+- `docs/pc-link-fixes.diff` can be deleted, and "Do next" in `PC-AGENT-BRIEF.md` marked done: all of it is built in.

@@ -80,6 +80,7 @@ fn main() {
     }
     log::note("start", concat!("Showstopper ", env!("CARGO_PKG_VERSION"), " started."));
     desk::begin(&mut lock(&app.store)); // only by the one that runs, before any light is found
+    lock(&app.store).clear_media();
     app.clone().run(orgb::PORT);
     govee::run(app.clone());
     house::run(app.clone());
@@ -110,10 +111,7 @@ fn main() {
                 .on_menu_event(move |h, e| match e.id().as_ref() {
                     "open" => open(h, "/lights"),
                     "house" => open(h, "/pc/house"),
-                    "quit" => {
-                        govee::stop();
-                        h.exit(0);
-                    }
+                    "quit" => h.exit(0),
                     id => {
                         lock(&picked.state).touched = Some(std::time::Instant::now());
                         if let Some(look) = id.strip_prefix("look:") {
@@ -145,10 +143,10 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("Showstopper couldn't start")
-        .run(|_, event| {
+        .run(|_, event| match event {
             // closing the window leaves the lights running in the tray
-            if let RunEvent::ExitRequested { code: None, api, .. } = event {
-                api.prevent_exit();
-            }
+            RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            RunEvent::Exit => govee::stop(), // Quit, and Windows shutting down
+            _ => {}
         });
 }
