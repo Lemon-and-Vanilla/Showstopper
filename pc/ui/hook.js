@@ -17,8 +17,31 @@
           return new Response(JSON.stringify({ error: "Not started." }), { status: 409 });
         }
       }
-      return plain(path, options);
+      const answer = await plain(path, options);
+      if (path === "/api/live") asked = true;
+      return answer;
     };
+
+    // The shared screens look at resting lights only every 0.4 s (Live in Shows: 0.12 s), as the house's lights keep still
+    // then. The PC's move, so the wait after each look is cut short while the page is in view.
+    // shortcut: goes by those two waits, until the screens take the pace from /api/live (asked for in PC-REQUESTS.md)
+    let asked = false;
+    if (location.pathname === "/") {
+      const later = window.setTimeout.bind(window);
+      window.setTimeout = (go, ms, ...more) => {
+        if (asked && (ms === 400 || ms === 120)) {
+          asked = false;
+          if (!document.hidden) ms = 20;
+        }
+        return later(go, ms, ...more);
+      };
+    }
+
+    // the light that strings cast down a house looks wrong on a desk: off once, and Glow in Shows can still put it back
+    if (!localStorage.getItem("pc-glow-off")) {
+      localStorage.setItem("lc-downglow", "0");
+      localStorage.setItem("pc-glow-off", "1");
+    }
   }
 
   // ---- the right-click menu, in place of the browser's own

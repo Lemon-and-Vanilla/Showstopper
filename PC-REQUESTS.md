@@ -120,3 +120,11 @@ My commits use the same neutral author as the rest of the repo.
   `preventDefault` comes first; anywhere else on the house screens it only offers Back, Refresh and Go to Gaming.
 - The owner asked for right-click in the desktop version. On the house's Lights and Shows screens the lights and show blocks
   are yours: could a right-click on a light there offer on/off, color and brightness, and on a block copy, split and delete?
+
+## 2026-12-22: the house picture's pace while no show plays
+
+- With `source: "lights"`, `followLive` (`lightcolor.ts`, `IDLE_MS`) asks every 400 ms and Live in Shows every 120 ms. The PC's lights
+  also move without a show, so its Lights tab showed 2.5 pictures a second. `pc/ui/hook.js` now shortens those two waits on
+  the PC's own pages (30 a second), by recognising their length: please keep them, or better, let `/api/live` give the
+  pace (say `"every": 33`) and use it when it's there. Then we send it and take the workaround out.
+- The glow the strings cast down (`lc-downglow`) is switched off once on the PC's own pages; the Glow button still works.
