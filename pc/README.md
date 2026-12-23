@@ -3,7 +3,8 @@
 A tray app that runs this PC's lights: shows made here, house shows that include the PC, screen-following
 (immersive mode) and music lights. `/setup` is the desk, drawn or as a photo, with the lights on it; `/pc` the modes
 and the looks saved for the whole desk; `/devices` the editor for each device's colors, effects, music and typing light;
-`/find` (from Lights) blinks lights to see where they are. It serves the same screens as the house (`web/`) from 127.0.0.1:8377.
+`/lights` every light, large and live, with its switch, brightness and color, and the saved looks; `/find` (from Lights) blinks
+lights to see where they are. Shows and Sets are the same screens as the house's (`web/`), served from 127.0.0.1:8377.
 
 ## Build
 

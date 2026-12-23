@@ -32,6 +32,10 @@
     // shortcut: goes by those two waits, until the screens take the pace from /api/live (asked for in PC-REQUESTS.md)
     let asked = false;
     if (location.pathname === "/") {
+      // the PC has a Lights screen of its own (lights.html): whatever opens the shared one ends up there
+      const ours = () => location.replace("/lights");
+      if (location.hash === "#lights") ours();
+      document.addEventListener("lc-view", (e) => { if (e.detail === "lights") ours(); });
       const later = window.setTimeout.bind(window);
       window.setTimeout = (go, ms, ...more) => {
         if (asked && (ms === 400 || ms === 120)) {
@@ -206,6 +210,6 @@
     const ours = [["setup", "My setup", "/setup"], ["modes", "Modes", "/pc"], ["devices", "Devices", "/devices"]].map(item);
     const first = side.querySelector(".nav[data-view]");
     if (first) first.before(...ours);
-    else toggle.after(...ours, ...[["lights", "Lights", "/#lights"], ["shows", "Shows", "/#shows"], ["sets", "Sets", "/#house"]].map(item));
+    else toggle.after(...ours, ...[["lights", "Lights", "/lights"], ["shows", "Shows", "/#shows"], ["sets", "Sets", "/#house"]].map(item));
   });
 })();

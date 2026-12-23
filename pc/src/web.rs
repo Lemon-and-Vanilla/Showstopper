@@ -16,6 +16,7 @@ use std::time::Instant;
 pub const PORT: u16 = 8377;
 static SCREENS: Dir = include_dir!("$CARGO_MANIFEST_DIR/web-dist");
 const PC_PAGE: &str = include_str!("../ui/pc.html");
+const LIGHTS_PAGE: &str = include_str!("../ui/lights.html");
 const SETUP_PAGE: &str = include_str!("../ui/setup.html");
 const DEVICES_PAGE: &str = include_str!("../ui/devices.html");
 const FIND_PAGE: &str = include_str!("../ui/find.html");
@@ -560,6 +561,7 @@ pub fn handle(app: &Arc<App>, method: &str, url: &str, body: &[u8]) -> Reply {
         ["setup"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: SETUP_PAGE.into() },
         ["pc", "house"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: HOUSE_PAGE.into() },
         ["devices"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: DEVICES_PAGE.into() },
+        ["lights"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: LIGHTS_PAGE.into() },
         ["find"] if method == "GET" => Reply { status: 200, kind: kind_of("x.html"), body: FIND_PAGE.into() },
         ["pc-lights.js"] if method == "GET" => Reply { status: 200, kind: kind_of("x.js"), body: PC_LIGHTS.into() },
         ["pc.css"] if method == "GET" => Reply { status: 200, kind: kind_of("x.css"), body: PC_STYLE.into() },

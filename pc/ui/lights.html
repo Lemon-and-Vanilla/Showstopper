@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lights · Showstopper</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/pc.css">
+<script src="/pc-hook.js"></script>
+<script src="/pc-lights.js"></script>
+<style>
+  /* as wide as lets the lights and the looks all be seen without scrolling */
+  .pc-page { padding-bottom: var(--s5); max-width: clamp(420px, (100vh - 388px) * 1.44 + 64px, 1240px); }
+  .pc-page .page-h { flex-wrap: nowrap; align-items: flex-start; margin-bottom: var(--s4); }
+  .page-h p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-height: 26px; font-size: 13px; }
+  .page-h .btn { flex: none; }
+
+  /* one light: its picture, and what sets it right under it */
+  .lt { box-sizing: content-box; min-width: 0; padding: var(--s2); margin: calc(-1 * var(--s2)); border-radius: var(--r2); }
+  .lt.on { background: var(--sel-bg); box-shadow: inset 0 0 0 1px var(--sel); }
+  .lt-pic { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: var(--r); background: none; cursor: pointer; }
+  .lt-pic canvas { position: absolute; left: -20px; top: -20px; width: calc(100% + 40px); height: calc(100% + 40px); pointer-events: none; } /* room for the glow */
+  .lt-row { display: flex; align-items: center; gap: var(--s3); min-height: 36px; }
+  .lt-pic + .lt-row { margin-top: var(--s2); }
+  .lt-name { flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+  .lt-name b, .lt-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lt-name b { font-size: 14px; font-weight: 600; } .lt-name small { font-size: 12px; color: var(--ink2); }
+  .lt-pic:focus-visible, .lt-name:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+  .lt .val { width: 40px; flex: none; color: var(--ink); }
+  .lt input[type=range] { min-width: 0; height: 24px; }
+  .lt.off input[type=range] { opacity: .4; } .lt.off .val { color: var(--ink2); }
+  .lt.away .lt-pic { opacity: .35; } .lt.away .switch { opacity: .4; pointer-events: none; }
+
+  .every { margin-bottom: var(--s4); }
+  .one .lt-name { flex: 0 1 auto; min-width: 96px; margin-right: var(--s2); }
+  .wall { display: flex; flex-wrap: wrap; gap: var(--s5); }
+
+  .looks-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s5); }
+  .looks-row h2 { margin: 0 var(--s2) 0 0; }
+  .look { display: flex; align-items: center; gap: var(--s2); max-width: 220px; }
+  .look span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .look .bar { width: 44px; flex: none; }
+
+  /* any color: across is the color, down is how pale it is */
+  .field { position: relative; height: 168px; border-radius: var(--r2); cursor: crosshair; touch-action: none;
+    background: linear-gradient(transparent, #fff), linear-gradient(90deg, red, #ff0, lime, cyan, blue, #f0f, red); }
+  .field:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+  .field i { position: absolute; width: 22px; height: 22px; margin: -11px; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000a, inset 0 0 0 1px #0006; pointer-events: none; }
+  .insp .swatches .saved { display: inline-flex; } .insp .saved .sw { width: 24px; height: 24px; }
+  .insp .saved .x { top: -8px; right: -8px; width: 16px; height: 16px; padding: 0; font-size: 11px; line-height: 1; }
+  #ready .swatches:first-child { flex-wrap: nowrap; justify-content: space-between; gap: 0; }
+  .add { display: grid; place-items: center; background: var(--surface-3); color: var(--ink); }
+  .kelvin.none { opacity: .55; }
+</style>
+</head>
+<body>
+<div class="app has-insp">
+<aside class="side" id="side"><div class="brand"><span class="logo"></span><span>Showstopper</span></div></aside>
+<main class="main-col"><div class="pc-page">
+  <div class="page-h"><div><h1>Lights</h1><p id="hint" role="status"></p></div>
+    <button class="btn" id="find"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4 4"/></svg>Find lights</button></div>
+  <div id="lights"></div>
+  <div class="looks-row" id="looks" hidden></div>
+</div></main>
+<aside class="insp" id="panel" aria-label="Color"></aside>
+</div>
+<script>
+let lights = [], states = {}, settings = {}, desk = null, test = null, looks = [], mine = [], frame = {}, picked = null;
+let told = 0, built = "", panelOf;
+const HINT = "Click a light to color it, or Everything to color them all.";
+const DOES = { flow: "flowing", breathe: "breathing", shimmer: "shimmering", twinkle: "twinkling", ripple: "rippling", wave: "in waves", comet: "comet", hue: "drifting colors" };
+const say = (words) => { $("#hint").textContent = words; told = performance.now() + 7000; };
+const fail = (e) => say(e.message);
+const idsOf = (id) => id ? [id] : lights.map((l) => l.id);
+const chosen = () => idsOf(picked);
+const nice = (key) => { const s = String(key || "effect").replaceAll("_", " "); return s[0].toUpperCase() + s.slice(1); };
+
+/** What has the lights now instead of their own colors */
+const busy = () => settings.playing ? "A show" : settings.house_show ? "A house show" : { screen: "Immersive", music: "Music" }[settings.mode];
+function whatOf(l) {
+  if (!l.online) return "Not answering";
+  if (busy()) return busy();
+  if (desk?.on) return `${nice(desk.effect)}, across the desk`;
+  if (l.fx?.kind === "show") return nice(l.fx.effect);
+  if (l.fx?.kind === "busy") return "How busy the PC is";
+  const does = DOES[l.fx?.kind];
+  return (l.painted ? "Your design" : "One color") + (does ? `, ${does}` : "");
+}
+/** The one color these lights are set to; null when they differ or show something with more colors */
+function colorOf(ids) {
+  if (desk?.on || ids.some((i) => { const l = lights.find((x) => x.id === i); return !l || l.painted || ["show", "busy"].includes(l.fx?.kind); })) return null;
+  const all = new Set(ids.map((i) => hexOf(states[i].color)));
+  return all.size === 1 ? [...all][0] : null;
+}
+
+// ---- changing them: one at a time, and while something is dragged only its latest place is sent
+const next = new Map();
+let going = false;
+async function set(ids, cmd) {
+  const key = ids + " " + Object.keys(cmd);
+  next.delete(key);
+  next.set(key, [ids, cmd]);
+  if (going) return;
+  going = true;
+  try {
+    while (next.size) {
+      const [k, [who, what]] = next.entries().next().value;
+      next.delete(k);
+      Object.assign(states, await api("control", { ids: who, ...what }));
+      if (what.color || what.kelvin) take(await api("pc/devices")); else sync();
+      await new Promise((r) => setTimeout(r, 40));
+    }
+  } catch (e) { next.clear(); fail(e); } finally { going = false; }
+}
+const dress = async (ids, change) => { try { for (const id of ids) take(await api("pc/devices", { id, ...change })); } catch (e) { fail(e); } };
+
+// ---- the lights
+const RANK = { ring: 0, loop: 1, row: 2, grid: 3 }; // as they stand: the case and the monitor, the keyboard in front
+function control(id, name) {
+  const power = html("input", { type: "checkbox", ariaLabel: `${name}: on or off`, onchange: () => set(idsOf(id), { on: power.checked }) });
+  const level = html("input", { type: "range", min: 1, max: 100, ariaLabel: `${name}: brightness`, oninput: () => { said.textContent = level.value + "%"; set(idsOf(id), { brightness: +level.value }); } });
+  const said = html("span", { className: "val" }), what = html("small");
+  return { power, level, said, what, name: html("button", { type: "button", className: "lt-name", title: `Color ${name}`, onclick: () => pick(id) }, html("b", { textContent: name }), what),
+    toggle: html("label", { className: "switch", title: "On or off" }, power, html("span")) };
+}
+let parts = new Map(); // "" is Everything
+function build() {
+  const box = $("#lights");
+  parts = new Map();
+  if (!lights.length) {
+    box.replaceChildren(html("div", { className: "empty" }, html("h2", { textContent: "No lights yet" }), html("p", { textContent: settings.openrgb === false ? "OpenRGB isn't running, so the keyboard and fans can't be found. Start it and they show up here." : "Plug one in, or press Find lights to try the plugs on the motherboard." })));
+    return;
+  }
+  const all = control(null, "Everything"), every = html("section", { className: "lt every" }, html("div", { className: "lt-row one" }, all.name, all.level, all.said, all.toggle));
+  parts.set("", { ...all, box: every });
+  box.replaceChildren(every, html("div", { className: "wall" }, ...[...lights].sort((a, b) => RANK[a.shape] - RANK[b.shape]).map((l) => {
+    const c = control(l.id, l.name), [, , w, h] = drawingOf(l).box, wide = w / h;
+    const cv = html("canvas", { ariaHidden: "true" }), pic = html("button", { type: "button", className: "lt-pic", tabIndex: -1, ariaLabel: `Color ${l.name}`, onclick: () => pick(l.id) }, cv);
+    pic.style.aspectRatio = wide;
+    const tile = html("section", { className: "lt" }, pic, ...(wide > 2.5 ? [html("div", { className: "lt-row one" }, c.name, c.level, c.said, c.toggle)] : [html("div", { className: "lt-row" }, c.name, c.toggle), html("div", { className: "lt-row", style: "min-height:28px" }, c.level, c.said)]));
+    tile.dataset.light = l.id;
+    // lights in a row are equally tall: each takes room by its shape. A long one gets a row of its own.
+    tile.style.flex = wide > 2.5 ? "1 1 100%" : `${wide} 1 ${wide * 140}px`;
+    if (l.shape === "ring") tile.style.maxWidth = "420px";
+    parts.set(l.id, { ...c, box: tile, cv });
+    return tile;
+  })));
+}
+function paint() {
+  for (const l of lights) {
+    const cv = parts.get(l.id)?.cv, px = l.online ? frame[l.id] || "" : "", got = cv && penOf(cv);
+    if (got) drawDevice(got[0], l, (b) => "#" + (px.slice(b.i * 6, b.i * 6 + 6) || "000000"), [20, 20, got[1] - 40, got[2] - 40], false, true);
+  }
+}
+/** Puts every control in step with the lights, except one being dragged */
+function sync() {
+  for (const [id, p] of parts) {
+    const ids = idsOf(id).filter((i) => states[i]?.online !== false && states[i]), st = ids.map((i) => states[i]), lit = st.filter((s) => s.on), of = lit.length ? lit : st;
+    const low = Math.min(...of.map((s) => s.brightness)), high = Math.max(...of.map((s) => s.brightness));
+    p.power.checked = lit.length > 0;
+    p.power.disabled = p.level.disabled = !ids.length;
+    if (!p.level.matches(":active")) {
+      p.level.value = ids.length ? high : 1;
+      p.said.textContent = !ids.length ? "–" : !lit.length ? "Off" : low === high ? `${high}%` : "Mixed";
+    }
+    p.what.textContent = id ? whatOf(lights.find((l) => l.id === id)) : `${lit.length} of ${lights.length} on`;
+    p.box.classList.toggle("off", !lit.length);
+    p.box.classList.toggle("away", !ids.length);
+    p.box.classList.toggle("on", (id || null) === picked);
+    p.name.setAttribute("aria-pressed", (id || null) === picked);
+  }
+  if (performance.now() > told) {
+    const s = settings, note = s.playing ? "A show is playing on the lights." : s.house_show ? "A house show is playing on the lights." : { screen: "Immersive mode is on.", music: "Music lights are on." }[s.mode];
+    const words = note ? `${note} Colors you pick here show after it.` : lights.length ? HINT : "";
+    if ($("#hint").firstChild?.textContent !== words) $("#hint").replaceChildren(words, ...(note && !s.playing && !s.house_show ? [button("mode off", "Turn it off", () => api("pc/settings", { mode: "off" }).then((x) => { settings = x; told = 0; sync(); }, fail))] : []));
+  }
+  panel();
+}
+function pick(id) { picked = id; sync(); }
+addEventListener("keydown", (e) => { if (e.key === "Escape" && picked && !document.querySelector("dialog[open], .pc-menu")) pick(null); });
+
+// ---- the side panel: the color of what's picked
+let spot = null; // where on the field, kept because white is every color's palest
+const spotColor = ([x, y]) => blend(wheel(x), "#ffffff", y);
+function spotOf(c) {
+  if (spot && spotColor(spot) === c) return spot;
+  const v = rgbOf(c), max = Math.max(...v), d = max - Math.min(...v), [r, g, b] = v;
+  if (!max) return null;
+  const h = !d ? 0 : max === r ? (g - b) / d : max === g ? 2 + (b - r) / d : 4 + (r - g) / d;
+  return [((h / 6) % 1 + 1) % 1, 1 - d / max];
+}
+/** How warm a white this is, 2700 to 6500; null when it's a color. The other way round from kelvin_rgb in web.rs. */
+function warmth(c) {
+  if (!c) return null;
+  const [r, g, b] = rgbOf(c), t = (g - 167) / 82;
+  return r === 255 && t >= 0 && t <= 1.08 && Math.abs(b - 87 - 166 * t) < 5 ? 2700 + 3800 * Math.min(1, t) : null;
+}
+const paintAll = (c) => set(chosen(), { color: rgbOf(c) });
+function field() {
+  const dot = html("i"), f = put(html("div", { className: "field", tabIndex: 0, role: "slider", ariaLabel: "Color. Left and right change the color, up and down how pale it is." }, dot), "field", { "aria-valuemin": 0, "aria-valuemax": 360 });
+  const show = () => {
+    dot.hidden = !spot;
+    f.setAttribute("aria-valuenow", spot ? Math.round(spot[0] * 360) : 0);
+    f.setAttribute("aria-valuetext", spot ? spotColor(spot) : "More than one color");
+    if (spot) { dot.style.left = spot[0] * 100 + "%"; dot.style.top = spot[1] * 100 + "%"; dot.style.background = spotColor(spot); }
+  };
+  const go = (x, y) => { const in01 = (v) => Math.min(1, Math.max(0, v)); spot = [in01(x), in01(y)]; show(); paintAll(spotColor(spot)); };
+  const at = (e) => { const r = f.getBoundingClientRect(); go((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); };
+  f.onpointerdown = (e) => { if (e.button) return; f.setPointerCapture(e.pointerId); at(e); };
+  f.onpointermove = (e) => { if (f.hasPointerCapture(e.pointerId)) at(e); };
+  f.onkeydown = (e) => {
+    const d = { ArrowLeft: [-.02, 0], ArrowRight: [.02, 0], ArrowUp: [0, -.05], ArrowDown: [0, .05] }[e.key];
+    if (d) { e.preventDefault(); const [x, y] = spot || [0, 0]; go(x + d[0], y + d[1]); }
+  };
+  f.show = (c) => { if (!f.matches(":active")) { spot = c && spotOf(c); show(); } };
+  return f;
+}
+/** The owner's colors, the same list the Shows editor has. The change is made to the list as it is now. */
+async function keepColors(change) {
+  try {
+    const now = (await api("colors")).colors || [];
+    const r = await fetch("/api/colors", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ colors: change(now) }) });
+    if (!r.ok) throw new Error("Couldn't save your colors.");
+    mine = (await r.json()).colors;
+    panel();
+  } catch (e) { fail(e); }
+}
+let dial, white;
+function panel() {
+  const box = $("#panel"), l = lights.find((x) => x.id === picked), ids = chosen(), c = ids.length ? colorOf(ids) : null;
+  if (!lights.length) { panelOf = undefined; return box.replaceChildren(section("", html("p", { className: "note", textContent: "Colors show up here once there's a light." }))); }
+  if (panelOf !== (l?.id || "")) { // another light: the parts that are dragged are only made here
+    panelOf = l?.id || "";
+    dial = field();
+    white = html("input", { type: "range", className: "kelvin", min: 2700, max: 6500, step: 100, value: 4000, ariaLabel: "White, warm to cool", oninput: () => set(chosen(), { kelvin: +white.value }) });
+    box.replaceChildren(html("div", { className: "insp-h" }, html("div", {}, html("h2", { className: "insp-title", textContent: l ? l.name : "Everything" }))),
+      section("", dial, html("div", { id: "ready" })), section("", html("label", { className: "fld" }, html("span", { className: "kv" }, html("span", { textContent: "Warm white" }), html("span", { textContent: "Cool white" })), white)),
+      html("div", { id: "more" }));
+  }
+  dial.show(c);
+  const k = warmth(c);
+  white.classList.toggle("none", !k);
+  if (k && !white.matches(":active")) white.value = k;
+  const now = JSON.stringify([c, mine, picked, lights.map((x) => [x.design, x.painted, x.fx]), desk, test]);
+  if (box.dataset.now === now && $("#ready").firstChild) return;
+  box.dataset.now = now;
+  keepFocus(box, () => {
+    const ready = swatches("color", c, paintAll);
+    ready.lastChild.remove(); // "any color" is the field above
+    const own = html("div", { className: "swatches" }, ...mine.map((m, i) => {
+      const b = button("mine " + i, "", () => paintAll(m.hex), { title: m.name, "aria-label": m.name, "aria-pressed": m.hex === c }, "sw");
+      b.style.background = m.hex;
+      return put(html("span", { className: "saved" }, b, button("drop " + i, "×", () => keepColors((list) => list.filter((x) => x.hex !== m.hex || x.name !== m.name)), { title: "Remove", "aria-label": `Remove ${m.name}` }, "x")), "own " + i, { "data-saved": m.name });
+    }), ...(c && !mine.some((m) => m.hex === c) ? [button("keep", "+", () => keepColors((list) => [...list, { name: c, hex: c }]), { title: "Keep this color", "aria-label": "Keep this color" }, "sw add")] : []));
+    $("#ready").replaceChildren(ready, ...(own.firstChild ? [html("p", { className: "note", style: "margin:12px 0 8px", textContent: "Your colors" }), own] : []));
+    const back = lights.filter((x) => ids.includes(x.id) && x.design && !x.painted), moves = lights.filter((x) => ids.includes(x.id) && x.fx), blinks = l && test?.id === l.id;
+    const acts = [back.length && button("back", l ? "Bring back your design" : "Bring back your designs", () => dress(back.map((x) => x.id), { painted: true }), {}, "btn"),
+      desk?.on && button("across", "Stop the desk effect", () => api("pc/across", { on: false }).then(take, fail), {}, "btn"),
+      !desk?.on && moves.length && button("still", l ? "Stop its effect" : "Stop all effects", () => dress(moves.map((x) => x.id), { fx: null }), {}, "btn"),
+      l && button("blink", blinks ? "Stop blinking" : "Blink it", () => dress([l.id], { test: blinks ? false : "blink" }), {}, "btn"),
+      l && button("design", "Design it", () => { location.href = "/devices#" + encodeURIComponent(l.id); }, {}, "btn")].filter(Boolean);
+    $("#more").replaceChildren(...(acts.length ? [section("", html("div", { className: "btns" }, ...acts))] : []));
+  });
+}
+
+// ---- saved looks: the whole desk in one press
+let looksShown = "";
+function showLooks() {
+  const now = JSON.stringify([looks, lights.map((l) => l.id)]);
+  $("#looks").hidden = !lights.length;
+  if (now === looksShown) return;
+  looksShown = now;
+  const shelf = (body) => api("pc/shelf", { kind: "looks", ...body }).then((s) => { looks = s.looks; showLooks(); }, fail);
+  keepFocus($("#looks"), () => $("#looks").replaceChildren(html("h2", { textContent: "Looks" }), ...looks.map((k) => {
+    const bar = html("span", { className: "bar" });
+    bar.style.background = barOf(lights.flatMap((l) => { const v = k.idle?.[l.id] || {}, px = v.painted && v.px?.length ? v.px : [v.color || "#ff8c32"]; return Array.from({ length: 6 }, (_, i) => px[Math.floor(i * px.length / 6)]); }), true);
+    const mode = { screen: "Immersive", music: "Music" }[k.mode];
+    const use = put(html("button", { type: "button", className: "btn look", title: mode ? `${k.name} (${mode})` : k.name, onclick: () => {
+      if (k.mode !== "off" && settings.playing && !confirm("This will stop the show.")) return;
+      api("pc/looks/" + k.id, {}).then(() => { say(`${k.name} is on.`); return load(); }).catch(fail);
+    } }, ...(mode ? [] : [bar]), html("span", { textContent: mode ? `${k.name}, ${mode}` : k.name })), "look " + k.id);
+    return put(html("span", { className: "saved" }, use, button("drop " + k.id, "×", () => confirm(`Remove the look ${k.name}?`) && shelf({ remove: k.id }), { title: "Remove", "aria-label": `Remove ${k.name}` }, "x")), "saved " + k.id, { "data-saved": k.name });
+  }), button("save look", looks.length ? "+ Save this look" : "+ Save how the lights are now", async () => { const name = await askName("Save the desk as a look"); if (name) shelf({ name }); }, {}, "btn ghost")));
+}
+
+function take(d) {
+  ({ lights, desk_fx: desk, test } = d);
+  if (!lights.some((l) => l.id === picked)) picked = null;
+  const now = JSON.stringify([lights.map((l) => [l.id, l.name, l.shape, l.px.length]), !lights.length && settings.openrgb]);
+  if (now !== built) { built = now; panelOf = undefined; build(); }
+  paint(); // also when nothing moves: one that stopped answering goes dark
+  if (lights.every((l) => states[l.id])) sync(); // a light that just turned up: its state comes with the next look
+  showLooks();
+}
+async function load() {
+  const [st, se, sh, co, d] = await Promise.all([api("states"), api("pc/settings"), api("pc/shelf"), api("colors"), api("pc/devices")]);
+  if (going) return; // it's from before the change being made
+  states = st; settings = se; looks = sh.looks; mine = co.colors || [];
+  take(d);
+}
+$("#find").onclick = () => { location.href = "/find"; };
+load().catch(fail);
+watchLights((f) => { frame = f; paint(); });
+addEventListener("resize", paint);
+addEventListener("pc-changed", () => load().catch(() => {}));
+setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 3000);
+</script>
+</body>
+</html>

@@ -138,3 +138,9 @@ My commits use the same neutral author as the rest of the repo.
   Until then a house show blends a little differently on the PC than on the house, and a paused preview shows no blend here.
 - On the PC, Find lights on the Lights screen opens our own page that blinks each light, and Add by IP is hidden
   (`#btn-add`, `[data-do="add"]`, `/api/find-lights` in `pc/ui/hook.js`): please keep those names, or tell us when they change.
+
+## 2026-12-23: a Lights screen of the PC's own
+
+- The owner asked for the gaming side's Lights tab to be remade. It is now our own page (`pc/ui/lights.html`). `pc/ui/hook.js` goes there
+  when the shared page opens its Lights screen: by `#lights` in the address, or the `lc-view` event with `"lights"`. Please keep those
+  two names. Nothing changes on the house, and the shared Lights screen no longer has to allow for the PC.

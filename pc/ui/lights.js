@@ -183,8 +183,29 @@ function penOf(cv) {
 }
 const paths = new Map();
 const pathOf = (d) => { let p = paths.get(d); if (!p) paths.set(d, p = new Path2D(d)); return p; };
-/** Draws a device with its picture's box fitted to `[x, y, w, h]`. `colorOf(bit)`: "#rrggbb". */
-function drawDevice(pen, l, colorOf, [x, y, w, h], bare) {
+/** The light around a device's bulbs, falling off softly: drawn tiny and blurred there, which costs next to nothing */
+let haze = null;
+function drawHaze(pen, l, colorOf, box, bits, k) {
+  haze ||= document.createElement("canvas").getContext("2d");
+  const small = k / 8, room = 20 / k; // it reaches 20 pixels past the picture
+  box = [box[0] - room, box[1] - room, box[2] + 2 * room, box[3] + 2 * room];
+  [haze.canvas.width, haze.canvas.height] = [Math.ceil(box[2] * small), Math.ceil(box[3] * small)]; // (this empties it too)
+  haze.filter = `blur(${Math.max(1, 15 * small)}px)`;
+  haze.setTransform(small, 0, 0, small, -box[0] * small, -box[1] * small);
+  for (const b of bits) {
+    haze.fillStyle = haze.strokeStyle = colorOf(b) || "#000000";
+    haze.lineWidth = b.line ? b.line * 1.3 : 18;
+    haze.stroke(pathOf(b.d));
+    if (!b.line) haze.fill(pathOf(b.d));
+  }
+  pen.save();
+  pen.globalCompositeOperation = "screen";
+  pen.globalAlpha = l.shape === "grid" ? .5 : .8;
+  pen.drawImage(haze.canvas, box[0], box[1], haze.canvas.width / small, haze.canvas.height / small);
+  pen.restore();
+}
+/** Draws a device with its picture's box fitted to `[x, y, w, h]`. `colorOf(bit)`: "#rrggbb". `soft`: for a large picture. */
+function drawDevice(pen, l, colorOf, [x, y, w, h], bare, soft) {
   const { box, back, bits } = drawingOf(l), k = Math.min(w / box[2], h / box[3]);
   pen.save();
   pen.translate(x + (w - box[2] * k) / 2, y + (h - box[3] * k) / 2);
@@ -192,10 +213,11 @@ function drawDevice(pen, l, colorOf, [x, y, w, h], bare) {
   pen.translate(-box[0], -box[1]);
   const things = (front) => { if (!bare) for (const b of back) if (!!b.front === front) { const p = pathOf(b.d); pen.fillStyle = b.fill; pen.fill(p); if (b.stroke !== "none") { pen.strokeStyle = b.stroke; pen.lineWidth = 3; pen.stroke(p); } } };
   things(false);
+  if (soft) drawHaze(pen, l, colorOf, box, bits, k);
   for (const b of bits) {
     const c = colorOf(b), dark = !c || c === "#000000", p = pathOf(b.d);
     pen.fillStyle = pen.strokeStyle = dark ? "#20262b" : c;
-    if (l.shape !== "grid" && !dark) { // light spills around it
+    if (!soft && l.shape !== "grid" && !dark) { // light spills around it
       pen.globalAlpha = .28;
       pen.lineWidth = b.line ? b.line * 2 : 26;
       pen.stroke(p);
