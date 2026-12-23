@@ -128,16 +128,16 @@ fn control(store: &mut Store, id: &str, cmd: &Value) {
 
 /// Switch screen-following or music on or off; either one stops a show played here
 pub fn set_mode(app: &App, mode: &str) {
-    let apps = {
+    let (apps, screen) = {
         let mut store = lock(&app.store);
         store.data["settings"]["mode"] = json!(mode);
         let _ = store.save();
         let chosen: Vec<String> = store.data["settings"]["music_apps"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(String::from)).collect();
-        if chosen.is_empty() { music::DEFAULT_APPS.map(String::from).to_vec() } else { chosen }
+        (if chosen.is_empty() { music::DEFAULT_APPS.map(String::from).to_vec() } else { chosen }, store.data["settings"]["screen"].clone())
     };
     let mut st = lock(&app.state);
     st.live_source = match mode {
-        "screen" => Some(Box::new(follow::Follow::start())),
+        "screen" => Some(Box::new(follow::Follow::start(follow::Watch::of(&screen)))),
         "music" => Some(Box::new(music::Listen::start(apps))),
         _ => None,
     };
@@ -502,6 +502,9 @@ pub fn handle(app: &Arc<App>, method: &str, url: &str, body: &[u8]) -> Reply {
     let path = url.split(['?', '#']).next().unwrap_or("");
     let body: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    if method == "POST" && matches!(parts.as_slice(), ["api", "control"] | ["api", "devices", _, "control"] | ["api", "pc", "devices" | "across" | "looks", ..]) {
+        lock(&app.state).touched = Some(Instant::now());
+    }
     match parts.as_slice() {
         ["api", rest @ ..] => match (method, rest) {
             ("GET", ["effects"]) => Reply { status: 200, kind: "application/json", body: effects_json().into() },

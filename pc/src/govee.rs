@@ -291,7 +291,8 @@ fn drive(app: &App, strip: &Strip, model: usize) -> io::Result<()> {
         strip.send("brightness", json!({"value": b}))?;
         pause();
     }
-    if before["onOff"] == 0 {
+    let off = lock(&app.store).data["idle"][LIGHT]["after"] == "off"; // the owner wants it dark once Showstopper is gone
+    if before["onOff"] == 0 || off {
         strip.send("turn", json!({"value": 0}))?;
     }
     let mut store = lock(&app.store);

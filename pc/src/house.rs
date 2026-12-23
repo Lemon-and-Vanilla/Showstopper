@@ -1,7 +1,7 @@
 //! The link to the home server (docs/PC-LINK.md): the PC always asks, the server never connects in. Also the PC
 //! program's own settings addresses (/api/pc/...).
-use crate::effects::{self, BLENDS, MOVES, TYPING};
-use crate::{desk, lights, looks};
+use crate::effects::{self, BLENDS, GAUGES, MOVES, TYPING};
+use crate::{desk, hotkeys, lights, looks, scenes, sensors};
 use crate::player::{lock, rgb, App, Play, Test, Try};
 use crate::store::{now_ms, Store};
 use crate::web::{self, Reply};
@@ -192,10 +192,18 @@ fn settings(app: &App) -> Value {
     let counts = s["zones"].as_object().cloned().unwrap_or_default();
     let headers: Vec<Value> = lights::headers(&st.devices, &counts).into_iter().map(|h| json!({"id": h.id, "name": h.name, "leds": h.leds, "max": h.max.min(120)})).collect();
     json!({
+        "screen": {"monitor": s["screen"]["monitor"].as_str().unwrap_or(""), "bars": s["screen"]["bars"] != false, "part": crate::follow::part_of(&s["screen"]["part"]).unwrap_or([0.0, 0.0, 1.0, 1.0])},
         "mode": s["mode"].as_str().unwrap_or("off"), "server": server.unwrap_or_default(), "server_online": st.server_online,
         "music_apps": s["music_apps"].as_array().filter(|a| !a.is_empty()).cloned().unwrap_or_else(|| vec![json!(crate::music::DEFAULT_APPS[0])]),
         "mouse": st.devices.iter().find(|d| d.saving_mouse()).map(|d| d.name.clone()), "openrgb": st.connected, "lights": lights, "headers": headers, "away": s["away"].as_f64().unwrap_or(0.0), "house_show": st.house.is_some(), "playing": st.local.as_ref().is_some_and(|p| p.output),
     })
+}
+
+/// How looks change by themselves
+fn timer(app: &App) -> Value {
+    let t = lock(&app.store).data["timer"].clone();
+    json!({"kind": t["kind"].as_str().unwrap_or("off"), "every": t["every"].as_f64().unwrap_or(30.0), "shuffle": t["shuffle"] == true,
+           "looks": t["looks"].as_array().cloned().unwrap_or_default(), "times": t["times"].as_array().cloned().unwrap_or_default()})
 }
 
 /// Set how many LEDs a header has, and draw its light again in the layout
@@ -334,6 +342,7 @@ fn devices(app: &App) -> Value {
         let how = match t.how {
             Try::Round => json!("round"),
             Try::Blink => json!("blink"),
+            Try::White => json!("white"),
             Try::One(i) => json!(i),
         };
         json!({"id": t.id, "how": how})
@@ -352,9 +361,12 @@ fn devices(app: &App) -> Value {
                "brightness": v["brightness"].as_f64().unwrap_or(60.0), "turn": v["turn"].as_u64().unwrap_or(0), "flip": v["flip"] == true,
                "music": v["music"].as_str().unwrap_or(crate::music::usual_look(l)), "fx": v["fx"], "typing": v["typing"], "palette": v["palette"],
                "colors": match effects::Tone::of(v) { effects::Tone::Own => "own", effects::Tone::Rainbow => "rainbow", effects::Tone::Palette(_) => "palette" },
-               "hear": v["hear"].as_str().unwrap_or("bass"), "gain": v["gain"].as_f64().unwrap_or(1.0), "glow": v["glow"].as_f64().unwrap_or(0.06), "pace": v["pace"].as_f64().unwrap_or(1.0)})
+               "hear": v["hear"].as_str().unwrap_or("bass"), "gain": v["gain"].as_f64().unwrap_or(1.0), "with_screen": v["with_screen"] != false, "with_music": v["with_music"] != false, "vivid": v["vivid"].as_f64().unwrap_or(1.0), "calm": v["calm"].as_f64().unwrap_or(0.0),
+               "ember": v["ember"].as_f64().unwrap_or(0.0), "reach": v["reach"].as_f64().unwrap_or(1.0), "tint": v["tint"].as_array().cloned().unwrap_or_else(|| vec![json!(100); 3]), "after": strip.then(|| v["after"].as_str().unwrap_or("before")),
+               "glow": v["glow"].as_f64().unwrap_or(0.06), "pace": v["pace"].as_f64().unwrap_or(1.0)})
     }).collect();
-    json!({"test": testing, "lights": list, "mode": store.data["settings"]["mode"].as_str().unwrap_or("off"), "desk_fx": store.data["desk_fx"]})
+    json!({"test": testing, "lights": list, "mode": store.data["settings"]["mode"].as_str().unwrap_or("off"), "desk_fx": store.data["desk_fx"],
+           "gpu": sensors::card().map(|c| json!({"heat": c.heat, "load": c.load}))})
 }
 
 /// Something of the light's own is to be seen now: what would hide it is switched off (an effect with colors of its own,
@@ -363,16 +375,26 @@ pub fn uncover(store: &mut Store, id: &str) {
     if store.data["desk_fx"]["on"] == true {
         store.data["desk_fx"]["on"] = json!(false);
     }
-    if store.data["idle"][id]["fx"]["kind"].as_str().is_some_and(|k| k == "show" || k == "busy") {
+    if store.data["idle"][id]["fx"]["kind"].as_str().is_some_and(effects::covers) {
         store.data["idle"][id]["fx"] = Value::Null;
     }
 }
 
+/// Nothing, or a number from `low` to `high`
+fn between(v: &Value, low: f64, high: f64) -> bool {
+    v.is_null() || v.as_f64().is_some_and(|x| (low..=high).contains(&x))
+}
+
+/// Whether this is a ready-made effect, or shows something about the PC. These go on one light or across the desk.
+fn fits_ready(fx: &Value) -> bool {
+    let known = fx["kind"].as_str().is_some_and(|k| k == "scene" && scenes::READY.iter().any(|r| fx["effect"] == r.0) || GAUGES.contains(&k));
+    known && between(&fx["speed"], 0.1, 5.0) && between(&fx["size"], 0.3, 3.0) && between(&fx["low"], 0.0, 120.0) && between(&fx["high"], 0.0, 120.0)
+        && (fx["colors"].is_null() || looks::is_palette(&fx["colors"])) && (fx["fill"].is_null() || fx["fill"].is_boolean())
+}
+
 /// Whether these are settings an effect can have. None: no.
 fn fits_fx(fx: &Value, l: &lights::PcLight) -> bool {
-    let speed = fx["speed"].is_null() || fx["speed"].as_f64().is_some_and(|s| (0.05..=5.0).contains(&s));
-    fx.is_null() || speed && match fx["kind"].as_str() {
-        Some("busy") => true,
+    fits_ready(fx) || fx.is_null() || between(&fx["speed"], 0.05, 5.0) && match fx["kind"].as_str() {
         Some("show") => effects::try_effect(fx, l).is_ok(),
         Some(k) => MOVES.contains(&k),
         None => false,
@@ -425,10 +447,13 @@ const COLORS: [&str; 3] = ["own", "rainbow", "palette"];
 fn across(app: &App, body: &Value) -> Reply {
     let mut store = lock(&app.store);
     if body["on"] == true {
-        if let Err(e) = effects::effect_show(body, &store.data["layout"], "all") {
+        let ready = fits_ready(body);
+        if let Err(e) = if ready { Ok(()) } else { effects::effect_show(body, &store.data["layout"], "all").map(|_| ()) } {
             return reply(400, json!({"error": e}));
         }
-        store.data["desk_fx"] = json!({"on": true, "effect": body["effect"], "params": body["params"], "speed": body["speed"]});
+        let keys: &[&str] = if ready { &["kind", "effect", "speed", "size", "colors", "low", "high", "fill"] } else { &["effect", "params", "speed"] };
+        store.data["desk_fx"] = keys.iter().filter(|k| !body[**k].is_null()).map(|k| (k.to_string(), body[*k].clone())).collect();
+        store.data["desk_fx"]["on"] = json!(true);
     } else if store.data["desk_fx"].is_object() {
         store.data["desk_fx"]["on"] = json!(false);
     }
@@ -453,6 +478,7 @@ fn dress(app: &App, body: &Value) -> Reply {
             (_, Some(i)) if (i as usize) < n => Some(Try::One(i as usize)),
             (Value::String(s), _) if s == "round" => Some(Try::Round),
             (Value::String(s), _) if s == "blink" => Some(Try::Blink),
+            (Value::String(s), _) if s == "white" => Some(Try::White),
             _ => None,
         };
         let until = std::time::Instant::now() + std::time::Duration::from_secs(60); // a forgotten one ends by itself
@@ -472,8 +498,12 @@ fn dress(app: &App, body: &Value) -> Reply {
                         ("music", body["music"].as_str().is_some_and(|m| crate::music::LOOKS.contains(&m))),
                         ("colors", body["colors"].as_str().is_some_and(|c| COLORS.contains(&c))), ("palette", looks::is_palette(&body["palette"])),
                         ("hear", body["hear"].as_str().is_some_and(|h| crate::music::HEAR.contains(&h))),
+                        ("with_screen", body["with_screen"].is_boolean()), ("with_music", body["with_music"].is_boolean()),
+                        ("vivid", between(&body["vivid"], 0.0, 3.0)), ("calm", between(&body["calm"], 0.0, 1.0)), ("ember", between(&body["ember"], 0.0, 0.6)), ("reach", between(&body["reach"], 0.3, 3.0)),
+                        ("after", id == crate::govee::LIGHT && (body["after"] == "before" || body["after"] == "off")),
+                        ("tint", body["tint"].as_array().is_some_and(|t| t.len() == 3 && t.iter().all(|c| c.is_number() && between(c, 0.0, 100.0)))),
                         ("gain", body["gain"].as_f64().is_some_and(|x| (0.2..=3.0).contains(&x))), ("glow", body["glow"].as_f64().is_some_and(|x| (0.0..=0.6).contains(&x))), ("pace", body["pace"].as_f64().is_some_and(|x| (0.25..=3.0).contains(&x))),] {
-        if fits {
+        if fits && !body[key].is_null() {
             keep.insert(key.into(), body[key].clone());
         } else if !body[key].is_null() {
             return reply(400, json!({"error": "That can't be set on this light."}));
@@ -566,6 +596,26 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
                 store.data["settings"]["away"] = json!(minutes);
                 let _ = store.save();
             }
+            if body["screen"].is_object() {
+                let screen = {
+                    let mut store = lock(&app.store);
+                    let now = &mut store.data["settings"]["screen"];
+                    if !now.is_object() {
+                        *now = json!({});
+                    }
+                    for (key, fits) in [("monitor", body["screen"]["monitor"].is_string()), ("bars", body["screen"]["bars"].is_boolean()), ("part", crate::follow::part_of(&body["screen"]["part"]).is_some())] {
+                        if fits {
+                            now[key] = body["screen"][key].clone();
+                        }
+                    }
+                    let screen = now.clone();
+                    let _ = store.save();
+                    screen
+                };
+                if let Some(source) = lock(&app.state).live_source.as_mut() {
+                    source.watch(&screen);
+                }
+            }
             if let (Some(id), Some(n)) = (body["light"].as_str(), body["leds"].as_u64()) {
                 set_leds(app, id, n);
             }
@@ -582,6 +632,9 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
             }
             None => reply(400, json!({"error": "That isn't a color."})),
         },
+        // what Immersive sees (nothing while it's off), and the screens it can follow
+        ("GET", ["screen"]) => reply(200, json!({"sees": lock(&app.state).live_source.as_ref().and_then(|s| s.picture())})),
+        ("GET", ["screens"]) => reply(200, json!(crate::follow::screens().into_iter().map(|(id, name, wide)| json!({"id": id, "name": name, "wide": wide})).collect::<Vec<_>>())),
         ("GET", ["setup"]) => reply(200, setup(app)),
         ("GET", ["devices"]) => reply(200, devices(app)),
         ("POST", ["devices"]) => dress(app, body),
@@ -610,7 +663,19 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
                 Err(e) => reply(400, json!({"error": e})),
             }
         }
-        ("POST", ["looks", id]) => if looks::use_look(app, id) { reply(200, settings(app)) } else { reply(404, json!({"error": "That look isn't there any more."})) },
+        ("POST", ["looks", id]) => if looks::use_look(app, id, 0.6) { reply(200, settings(app)) } else { reply(404, json!({"error": "That look isn't there any more."})) },
+        ("GET", ["timer"]) => reply(200, timer(app)),
+        ("POST", ["timer"]) => if crate::timer::set(app, body) { reply(200, timer(app)) } else { reply(400, json!({"error": "Those times can't be used."})) },
+        ("GET", ["keys"]) => reply(200, hotkeys::list(app)),
+        // {"pause": true} while a new one is pressed in
+        ("POST", ["keys"]) if body["pause"] == true => {
+            hotkeys::pause();
+            reply(200, json!({}))
+        }
+        ("POST", ["keys"]) => match hotkeys::set(app, body["keys"].as_object().unwrap_or(&Map::new())) {
+            Ok(()) => reply(200, hotkeys::list(app)),
+            Err(e) => reply(400, json!({"error": e})),
+        },
         ("GET", ["house"]) => reply(200, door(app)),
         ("GET", ["house", "shows"]) => match base.and_then(|b| get(&b, "/api/shows")) {
             Some(list) => reply(200, list),

@@ -151,3 +151,9 @@ My commits use the same neutral author as the rest of the repo.
   `#side > .nav[data-view]`, `#btn-pc`, `#btn-settings` and `#side-status`, and sends the other views to our own pages by the `lc-view`
   event's names (`home`, `lights`, `layout`, `automations`) and by `#home`, `#lights`, `#house`, `#schedule`. Please keep those names.
 - "Edit the house layout" in the Shows menu now opens our desk page. On the PC it could be called "Move the lights on your desk".
+
+## 2026-12-23: ready-made scenes, for later
+
+- The PC now has 18 ready-made scenes of its own (aurora, lava lamp, fire, rain and so on, `pc/src/scenes.rs`). Each is a small function of
+  place, time and colors, so the engine could take them over for the house and for shows. Not needed now: the owner said
+  effects for the whole room could come down the road. Nothing has to change for the PC.

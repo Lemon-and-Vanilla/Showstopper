@@ -41,6 +41,8 @@ const board = $("#board");
 const say = (words) => { $("#hint").textContent = words; };
 let told = 0;
 const fail = (e) => { say(e.message); told = performance.now() + 7000; }; // it stays a while before the hint comes back
+const COOL_TO_HOT = ["#0048ff", "#00ff48", "#ffd000", "#ff0000"];
+let gpu = null, effectShelf = null, shelfFor = "";
 let lights = [], mode = "off", desk = null, id = null, live = false, frame = {}, undo = [], redo = [], effects = [], shelf = { palettes: [], designs: [], looks: [] };
 let tool = "brush", size = "one", mirror = false, brush = "#ff0000", part = "Everything", tab = "colors", span = "one";
 let grad = { colors: [...PALETTES[1][1]], sharp: false, repeat: "once" }, ends = null, last = "";
@@ -430,16 +432,39 @@ const TABS = {
     const set = (next) => { if (!live) setLive(true); return whole ? send("pc/across", { on: !!next, ...next }) : keep({ fx: next }); };
     const send = (path, body) => { const mine = ++edits; saving = saving.then(() => api(path, body)).then((s) => { if (mine === edits) take(s); }, fail); };
     const parts = [section("", seg("span", "Where the effect goes", [["one", "This light"], ["all", "Whole desk"]], span, (v) => { span = v; panel(); }))];
-    if (covered) parts.push(section("", html("p", { className: "note", textContent: "One effect is running across the whole desk. Picking one here stops it." }), html("div", { className: "btns" }, button("uncover", "Stop it", () => send("pc/across", { on: false })))));
     const kind = covered ? "" : fx.kind;
-    if (!whole) {
+    // one kind of effect at a time, so what it can be set to stays in view
+    const home = MOVES[kind] ? "mine" : GAUGES[kind] ? "pc" : kind === "show" ? "shows" : "ready", kinds = [["ready", "Scenes"], ...(whole ? [] : [["mine", "My design"]]), ["shows", "Shows"], ["pc", "Your PC"]];
+    if (shelfFor !== `${l.id} ${span}`) { shelfFor = `${l.id} ${span}`; effectShelf = null; }
+    const at = effectShelf || home, only = (name, ...more) => { if (at === name) parts.push(...more); };
+    if (covered) parts.push(section("", html("p", { className: "note", textContent: "One effect is running across the whole desk. Picking one here stops it." }), html("div", { className: "btns" }, button("uncover", "Stop it", () => send("pc/across", { on: false })))));
+    parts.push(section("", seg("shelf", "Kind of effect", kinds, at, (v) => { effectShelf = v; panel(); })));
+    const none = () => fxCard("no effect", "No effect", whole ? "" : "still", whole ? !across : !kind && !covered, () => set(null), "", () => whole ? null : moves);
+    const colored = (usual) => [section("Colors", stops("ec", fx.colors || usual, (colors) => set({ ...fx, colors })),
+      ...(fx.colors ? [html("div", { className: "btns" }, button("own colors", "Back to its own colors", () => set({ ...fx, colors: null })))] : []))];
+    const ranges = (usual) => section("Color palettes", myPalettes("effect palette", fx.colors || usual, (colors) => set({ ...fx, colors })));
+    const speed = (max) => slider("speed", "Speed", [.1, max, .1], fx.speed ?? 1, (v) => `${v.toFixed(1)}×`, (v) => set({ ...fx, speed: v }));
+    if (at === "ready") {
+      const ready = kind === "scene" && READY[fx.effect];
+      if (ready) parts.push(section(ready[0], speed(4), slider("size", "Size", [.3, 3, .1], fx.size ?? 1, (v) => `${v.toFixed(1)}×`, (v) => set({ ...fx, size: v }))), ...colored(ready[2]));
+      parts.push(section("Scenes", html("div", { className: "fx-grid" }, none(), ...Object.entries(READY).map(([k, [name, what]]) => fxCard("ready " + k, name, "ready:" + k, kind === "scene" && fx.effect === k, () => set({ kind: "scene", effect: k, speed: kind === "scene" ? fx.speed ?? 1 : 1, size: kind === "scene" ? fx.size ?? 1 : 1 }), what)))), ...(ready ? [ranges(ready[2])] : []));
+    }
+    if (at === "pc") {
+      if (GAUGES[kind]) {
+        const degrees = (key, name, usual) => slider(key, name, [20, 100, 1], fx[key] ?? usual, (v) => `${v} °C`, (v) => { const other = key === "low" ? Math.max(v + 5, fx.high ?? 80) : Math.min(v - 5, fx.low ?? 40); set({ ...fx, [key]: v, [key === "low" ? "high" : "low"]: other }); });
+        parts.push(section(GAUGES[kind][0], seg("fill", "How it shows", [["color", "Change color"], ["fill", "Fill up"]], fx.fill ? "fill" : "color", (v) => set({ ...fx, fill: v === "fill" })), ...(kind === "heat" ? [degrees("low", "Cool at", 40), degrees("high", "Hot at", 80)] : [])), ...colored(COOL_TO_HOT));
+      }
+      parts.push(section("What it shows", html("div", { className: "fx-grid" }, none(), ...Object.entries(GAUGES).filter(([k]) => gpu || k === "busy" || k === kind).map(([k, [name, what]]) => fxCard("gauge " + k, name, k, kind === k, () => set({ kind: k, fill: GAUGES[kind] ? fx.fill === true : false, colors: GAUGES[kind] ? fx.colors : null }), what))),
+        html("p", { className: "note", textContent: gpu ? `Right now the graphics card is at ${Math.round(gpu.heat)} °C and ${Math.round(gpu.load * 100)}% busy.` : "Showstopper can read the heat of NVIDIA graphics cards. It hasn't found one." })), ...(GAUGES[kind] ? [ranges(COOL_TO_HOT)] : []));
+    }
+    if (at === "mine") {
       const move = (k) => set(k ? { kind: k, speed: fx.speed && MOVES[fx.kind] ? fx.speed : 1, back: fx.back === true } : null);
       parts.push(section("Move my design", html("div", { className: "fx-grid" }, fxCard("move still", "Hold still", "still", !kind && !covered, () => move(null), "", () => moves), ...Object.entries(MOVES).map(([k, name]) => fxCard("move " + k, name, "move:" + k, kind === k, () => move(k), "", () => moves))),
         ...(l.px.every((c) => /^#0{6}/.test(c)) ? [html("p", { className: "note", textContent: "Your design is all black, so these show example colors. Give it some color to see it move." })] : []),
-        ...(MOVES[kind] ? [slider("speed", "Speed", [.1, 4, .1], fx.speed ?? 1, (v) => `${v.toFixed(1)}×`, (v) => set({ ...fx, speed: v }))] : []),
+        ...(MOVES[kind] ? [speed(4)] : []),
         ...(["flow", "wave", "comet", "hue"].includes(kind) ? [seg("back", "Direction", [["on", "Forward"], ["back", "Backward"]], fx.back ? "back" : "on", (v) => set({ ...fx, back: v === "back" }))] : [])));
     }
-    const def = kind === "show" && effects.find((e) => e.id === fx.effect);
+    const def = at === "shows" && (kind === "show" || whole && across && !fx.kind) && effects.find((e) => e.id === fx.effect);
     if (def) {
       const now = Object.fromEntries(def.params.map((p) => [p.key, fx.params?.[p.key] ?? p.default])), change = (key, v) => set({ kind: "show", effect: def.id, speed: fx.speed, params: { ...now, [key]: v } });
       const control = (p) => {
@@ -455,9 +480,8 @@ const TABS = {
       parts.push(section(def.name, ...def.params.filter((p) => p.key !== "sync").map(control), ...(["wipe", "fade"].includes(def.id) ? [slider("speed", "Speed", [.1, 4, .1], fx.speed ?? 1, (v) => `${v.toFixed(1)}×`, (v) => set({ kind: "show", effect: def.id, params: now, speed: v }))] : [])));
     }
     const start = (e) => { const params = Object.fromEntries(e.params.map((p) => [p.key, p.default])); if (whole && params.direction === "forward") params.direction = "left"; set({ kind: "show", effect: e.id, params }); };
-    parts.push(section(whole ? "One effect across every light" : "From your Shows", ...(whole ? [html("div", { className: "btns" }, button("none", "No desk effect", () => send("pc/across", { on: false }), { "aria-pressed": !across }))] : []),
-      html("div", { className: "fx-grid" }, ...effects.map((e) => fxCard("show " + e.id, e.name, "show:" + e.id, kind === "show" && fx.effect === e.id, () => start(e))))));
-    if (!whole) parts.push(section("Your PC", html("div", { className: "fx-grid" }, fxCard("busy", "How hard it works", "busy", kind === "busy", () => set({ kind: "busy" }))), html("p", { className: "note", textContent: "Blue when the processor rests, through green and yellow, to red when it's working flat out." })));
+    only("shows", section("The show editor's effects",
+      html("div", { className: "fx-grid" }, none(), ...effects.map((e) => fxCard("show " + e.id, e.name, "show:" + e.id, kind === "show" && fx.effect === e.id, () => start(e))))));
     return parts;
   },
   typing(l) {
@@ -546,11 +570,11 @@ function setLive(on) { live = on; paint(); drawEnds(); all(); }
 
 /** `news`: asked for, so what is different in it was changed elsewhere */
 function take(s, news) {
-  const asked = decodeURIComponent(location.hash.slice(1)), now = JSON.stringify([s, asked]);
+  const asked = decodeURIComponent(location.hash.slice(1)), now = JSON.stringify([{ ...s, gpu: document.querySelector('[data-key="gauge busy"]') ? s.gpu : !!s.gpu }, asked]);
   if (now === last) return; // nothing new: the page stays as it is
   last = now;
   const before = light(), was = before && `${before.id} ${before.shape} ${before.px.length}`;
-  ({ lights, mode, desk_fx: desk } = s);
+  ({ lights, mode, desk_fx: desk, gpu } = s);
   id = (lights.find((l) => l.id === asked) || lights[0])?.id ?? null;
   const l = light();
   if (l && `${l.id} ${l.shape} ${l.px.length}` === was) {

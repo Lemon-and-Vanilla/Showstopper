@@ -44,6 +44,7 @@ fn main() {
     }
     web::serve(app.clone(), port).expect("that port is taken");
     println!("http://127.0.0.1:{port}/setup");
+    showstopper_pc::timer::run(app.clone()); // (no shortcut keys: they would be taken from the real program)
     loop {
         let counts = lock(&app.store).data["settings"]["zones"].as_object().cloned().unwrap_or_default();
         let mut all = lights::lights(&devices, &counts);

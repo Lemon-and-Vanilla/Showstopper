@@ -1,7 +1,8 @@
 //! What the lights do by themselves when no show plays: a design that moves, an effect from the show editor on one light
-//! or across the whole desk, how hard the PC works, light from the keys pressed, and dimming when nobody is there.
+//! or across the whole desk, how hard the PC works and how hot it gets, light from the keys pressed, and dimming when nobody is there.
 use crate::lights::{self, PcLight, Shape};
 use crate::player::{rgb, Colors, Play};
+use crate::scenes::{self, Spot};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::sync::OnceLock;
@@ -21,7 +22,7 @@ pub fn hue(k: f32) -> [f32; 3] {
     [0.0, 1.0 / 3.0, 2.0 / 3.0].map(|o| (((k - o).rem_euclid(1.0) - 0.5).abs() * 6.0 - 1.0).clamp(0.0, 1.0) * 255.0)
 }
 
-fn mix(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] {
+pub fn mix(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] {
     [0, 1, 2].map(|c| a[c] + (b[c] - a[c]) * k)
 }
 
@@ -160,6 +161,14 @@ pub fn moved(l: &PcLight, kind: &str, t: f32, own: &[[u8; 3]]) -> Vec<[u8; 3]> {
         };
         shown.map(|v| v.round().clamp(0.0, 255.0) as u8)
     }).collect()
+}
+
+/// What of the PC a light can show
+pub const GAUGES: [&str; 3] = ["busy", "gpu", "heat"];
+
+/// Effects with colors of their own, that hide the light's
+pub fn covers(kind: &str) -> bool {
+    kind == "show" || kind == "scene" || GAUGES.contains(&kind)
 }
 
 /// Cool blue when the PC rests, through green and yellow, to red when it's flat out
@@ -376,7 +385,10 @@ pub struct Live {
     dt: f32,
     keys: Keys,
     cpu: Option<(System, Instant)>,
-    load: f32,
+    /// what the gauges show, moving gently to what was last read
+    eased: HashMap<&'static str, f32>,
+    /// the desk as one picture, and the layout it was made from
+    together: Option<(Value, HashMap<String, Vec<Spot>>)>,
     /// how far the lights have come back from being dimmed: 1 is all the way
     present: Option<f32>,
     /// while nobody touches the PC: when its sound was last asked about, and last heard
@@ -402,6 +414,15 @@ pub fn effect_show(fx: &Value, layout: &Value, track: &str) -> Result<Play, Stri
     play.looping = true;
     play.frame(0.5)?;
     Ok(play)
+}
+
+/// What a gauge read, as 0 to 1: the heat goes between the two temperatures picked
+pub fn measured(kind: &str, fx: &Value, v: f32) -> f32 {
+    if kind != "heat" {
+        return v;
+    }
+    let (low, high) = (fx["low"].as_f64().unwrap_or(40.0) as f32, fx["high"].as_f64().unwrap_or(80.0) as f32);
+    ((v - low) / (high - low).max(1.0)).clamp(0.0, 1.0)
 }
 
 /// A layout with only this light in it, laid flat
@@ -445,12 +466,20 @@ impl Live {
     pub fn resting(&mut self, all: &[PcLight], idle: &Value, desk: Option<(&Value, &Value)>, still: impl Fn(&PcLight) -> Vec<[u8; 3]>) -> Colors {
         let t = self.clock();
         let mut out = Colors::new();
-        let across = desk.and_then(|(fx, layout)| self.play("", json!([fx, layout["fixtures"]]), || effect_show(fx, layout, "all")));
+        let of_shows = |fx: &Value| fx["kind"].is_null() || fx["kind"] == "show";
+        let across = desk.filter(|d| of_shows(d.0)).and_then(|(fx, layout)| self.play("", json!([fx, layout["fixtures"]]), || effect_show(fx, layout, "all")));
+        let whole = desk.filter(|d| !of_shows(d.0)).map(|(fx, layout)| {
+            if fx["kind"] == "scene" && self.together.as_ref().is_none_or(|t| t.0 != layout["fixtures"]) {
+                self.together = Some((layout["fixtures"].clone(), scenes::together(layout).unwrap_or_default()));
+            }
+            fx
+        });
         let dimmed = |px: Vec<[u8; 3]>, k: f32| px.into_iter().map(|c| c.map(|v| (v as f32 * k).round() as u8)).collect::<Vec<_>>();
-        let busy = all.iter().any(|l| idle[&l.id]["fx"]["kind"] == "busy").then(|| self.cpu()).unwrap_or_default();
+        let shown = |kind: &str| whole.is_some_and(|w| w["kind"] == kind) || whole.is_none() && all.iter().any(|l| idle[&l.id]["fx"]["kind"] == kind);
+        let gauges: HashMap<&str, Option<f32>> = GAUGES.into_iter().filter(|k| shown(k)).map(|k| (k, self.gauge(k))).collect();
         for l in all {
             let v = &idle[&l.id];
-            let fx = &v["fx"];
+            let fx = whole.unwrap_or(&v["fx"]);
             let (speed, k) = (fx["speed"].as_f64().unwrap_or(1.0), power(v));
             let px = match (across.as_ref().and_then(|a| a.get(&l.id)), fx["kind"].as_str()) {
                 (Some(px), _) => dimmed(px.clone(), k),
@@ -458,7 +487,13 @@ impl Live {
                     let made = self.play(&l.id, json!([fx, l.leds]), || effect_show(fx, &alone(l), &l.id));
                     made.and_then(|mut m| m.remove(&l.id)).map_or_else(|| still(l), |px| dimmed(px, k))
                 }
-                (_, Some("busy")) => dimmed(vec![load_color(busy); lights::bulbs(l)], k),
+                (_, Some("scene")) => {
+                    let spots = whole.and_then(|_| self.together.as_ref()?.1.get(&l.id).filter(|s| s.len() == lights::bulbs(l)).cloned()).unwrap_or_else(|| scenes::alone(l));
+                    scenes::draw(fx, t, &spots).map_or_else(|| still(l), |px| dimmed(px, k))
+                }
+                (_, Some(kind)) if gauges.contains_key(kind) => {
+                    gauges[kind].map_or_else(|| still(l), |v| dimmed(scenes::gauge(measured(kind, fx, v), fx, l), k)) // can't be read: its own colors
+                }
                 (_, Some(kind)) => moved(l, kind, ((t * speed) % 3600.0) as f32 * if fx["back"] == true { -1.0 } else { 1.0 }, &still(l)),
                 _ => still(l),
             };
@@ -467,7 +502,20 @@ impl Live {
         out
     }
 
-    /// How busy the processor is, 0 to 1, moving gently
+    /// How busy the processor or the graphics card is, 0 to 1, or how hot the card is, in degrees; it moves gently
+    fn gauge(&mut self, kind: &'static str) -> Option<f32> {
+        let now = match kind {
+            "busy" => self.cpu(),
+            "gpu" => crate::sensors::card()?.load,
+            _ => crate::sensors::card()?.heat,
+        };
+        let k = (self.dt * 1.5).min(1.0);
+        let shown = self.eased.entry(kind).or_insert(now);
+        *shown += (now - *shown) * k;
+        Some(*shown)
+    }
+
+    /// How busy the processor is, 0 to 1
     fn cpu(&mut self) -> f32 {
         let (sys, at) = self.cpu.get_or_insert_with(|| {
             let mut s = System::new();
@@ -478,8 +526,7 @@ impl Live {
             sys.refresh_cpu_usage();
             *at = Instant::now();
         }
-        self.load += (sys.global_cpu_usage() / 100.0 - self.load) * (self.dt * 1.5).min(1.0);
-        self.load
+        sys.global_cpu_usage() / 100.0
     }
 
     /// Light up the keys being pressed. `names`: the key at each place of the keyboard's grid.
@@ -542,7 +589,10 @@ pub fn blends(l: &PcLight, idle: &Value, keys: &[Option<String>], desk: Option<(
     let ((_, wide), fx) = (l.grid?, &idle["fx"]);
     let mut set = idle["typing"].clone();
     Typing::of(&set)?;
-    let mut play = match desk {
+    let whole = desk.map(|d| d.0).filter(|d| !d["kind"].is_null() && d["kind"] != "show");
+    let spots_of = whole.and_then(|_| scenes::together(desk?.1)?.remove(&l.id)).filter(|s| s.len() == design.len()).unwrap_or_else(|| scenes::alone(l));
+    let fx = whole.unwrap_or(fx);
+    let mut play = match desk.filter(|_| whole.is_none()) {
         Some((d, layout)) => effect_show(d, layout, "all").ok(),
         None => (fx["kind"] == "show").then(|| effect_show(fx, &alone(l), &l.id).ok()).flatten(),
     };
@@ -550,7 +600,8 @@ pub fn blends(l: &PcLight, idle: &Value, keys: &[Option<String>], desk: Option<(
     let under: Vec<Vec<[u8; 3]>> = (0..SECS * FPS).map(|f| {
         let t = f as f32 / FPS as f32;
         play.as_mut().and_then(|p| p.colors(t as f64 + 0.5).ok()?.remove(&l.id)).unwrap_or_else(|| match fx["kind"].as_str() {
-            Some("busy") => vec![load_color(0.3); lights::bulbs(l)],
+            Some("scene") => scenes::draw(fx, t as f64, &spots_of).unwrap_or_else(|| design.to_vec()),
+            Some(kind) if GAUGES.contains(&kind) => scenes::gauge(0.3, fx, l),
             Some(kind) if kind != "show" && desk.is_none() => moved(l, kind, t * speed, design),
             _ => design.to_vec(),
         })
@@ -622,7 +673,14 @@ pub fn previews() -> &'static Value {
         let l = dots();
         let design: Vec<[u8; 3]> = (0..N).map(|i| Tone::Palette(vec![[0, 120, 255], [150, 0, 255], [255, 0, 120], [255, 120, 0]]).at(i as f32 / N as f32).map(|v| v as u8)).collect();
         let mut out = move_films(&l, &design);
-        out.insert("busy".into(), film(&mut |t| vec![load_color(0.5 - 0.5 * (t / 6.0 * std::f32::consts::TAU).cos()); N], 6));
+        for (kind, fill) in [("busy", false), ("gpu", false), ("heat", true)] {
+            let late = if kind == "gpu" { 2.0 } else { 0.0 };
+            out.insert(kind.into(), film(&mut |t| scenes::gauge(0.5 - 0.5 * ((t + late) / 6.0 * std::f32::consts::TAU).cos(), &json!({"fill": fill}), &l), 6));
+        }
+        let row = scenes::alone(&l);
+        for (name, _) in scenes::READY {
+            out.insert(format!("ready:{name}"), film(&mut |t| scenes::draw(&json!({"effect": name}), t as f64 + 20.0, &row).unwrap_or_default(), 8));
+        }
         let spots: Vec<_> = (0..N).map(|i| (i as f32, 0.0)).collect();
         for kind in TYPING {
             // the same few keys over and over, in the order somebody might press them
@@ -845,6 +903,6 @@ mod tests {
             assert!(frames.iter().all(|f| f.as_str().unwrap().len() == 120), "{name}");
             assert!(name == "still" || frames.iter().any(|f| *f != frames[0]), "{name} stands still");
         }
-        assert_eq!(p.len(), 2 + MOVES.len() + TYPING.len() + crate::music::LOOKS.len());
+        assert_eq!(p.len(), 1 + GAUGES.len() + scenes::READY.len() + MOVES.len() + TYPING.len() + crate::music::LOOKS.len());
     }
 }

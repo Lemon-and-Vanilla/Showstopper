@@ -158,6 +158,12 @@ impl Play {
 /// Something that makes its own pictures (screen-following, music): colors for the lights given
 pub trait Source: Send {
     fn colors(&mut self, lights: &[PcLight], idle: &Value) -> Colors;
+    /// Its settings were changed
+    fn watch(&mut self, _screen: &Value) {}
+    /// What it sees, for the screens
+    fn picture(&self) -> Option<Value> {
+        None
+    }
     /// Whether it has had nothing to show for a while
     fn quiet(&self) -> bool {
         false
@@ -171,6 +177,8 @@ pub enum Try {
     Round,
     /// all of it blinks, and every other light is dark
     Blink,
+    /// all of it is white, to set how its colors mix
+    White,
     /// only this bulb is on, and every other light is dark
     One(usize),
 }
@@ -187,7 +195,7 @@ impl Test {
         if !out.contains_key(&self.id) {
             return; // it was unplugged or switched off meanwhile: the others aren't kept dark for it
         }
-        if self.how != Try::Round {
+        if !matches!(self.how, Try::Round | Try::White) {
             out.iter_mut().filter(|(id, _)| **id != self.id).for_each(|(_, px)| px.fill([0; 3]));
         }
         let Some(px) = out.get_mut(&self.id) else { return };
@@ -198,6 +206,7 @@ impl Test {
             let d = (i as f32 - at).rem_euclid(n);
             let k = match self.how {
                 Try::Round => (1.0 - d.min(n - d) / wide).max(0.0),
+                Try::White => 1.0,
                 Try::Blink => (ms % 1000 < 500) as u8 as f32,
                 Try::One(one) => (i == one) as u8 as f32,
             };
@@ -224,6 +233,11 @@ pub struct State {
     pub rescan: bool,
     /// a light being looked for or tried out
     pub test: Option<Test>,
+    /// a look was just put on: what the lights showed before, since when, and how many seconds it takes to change
+    pub fade: Option<(Colors, Instant, f32)>,
+    /// when the owner last changed something, and when looks that take turns change next
+    pub touched: Option<Instant>,
+    pub next_look: Option<Instant>,
     /// what moving lights remember
     pub live: Live,
     /// a color the owner asked to have saved in the mouse, once
@@ -331,8 +345,18 @@ impl App {
             }
             None => live.forget_keys(),
         }
+        if let Some((before, since, secs)) = &st.fade {
+            let k = since.elapsed().as_secs_f32() / secs.max(0.01);
+            for (id, px) in out.iter_mut() {
+                let Some(b) = before.get(id).filter(|b| b.len() == px.len() && k < 1.0) else { continue };
+                px.iter_mut().zip(b).for_each(|(c, b)| *c = [0, 1, 2].map(|i| (b[i] as f32 + (c[i] as f32 - b[i] as f32) * k) as u8));
+            }
+            if k >= 1.0 {
+                st.fade = None;
+            }
+        }
         // nobody there: the lights fade out, but not under a show, a film or a song
-        let here = live.presence(if playing || !quiet { 0.0 } else { away });
+        let here = st.live.presence(if playing || !quiet { 0.0 } else { away });
         if here < 1.0 {
             out.values_mut().flatten().for_each(|c| *c = c.map(|v| (v as f32 * here) as u8));
         }
@@ -345,12 +369,18 @@ impl App {
 
     /// A light's colors in the order of its LEDs
     pub fn wired(&self, l: &PcLight, colors: &[[u8; 3]]) -> Vec<[u8; 3]> {
-        if !matches!(l.shape(), lights::Shape::Ring | lights::Shape::Loop) {
-            return colors.to_vec();
-        }
         let store = lock(&self.store);
         let v = &store.data["idle"][&l.id];
-        lights::wired(colors, v["turn"].as_u64().unwrap_or(0) as usize, v["flip"] == true)
+        let mut out = match l.shape() {
+            lights::Shape::Ring | lights::Shape::Loop => lights::wired(colors, v["turn"].as_u64().unwrap_or(0) as usize, v["flip"] == true),
+            _ => colors.to_vec(),
+        };
+        // lights that mix white with a tint of their own: how much of each color they get, in percent
+        if let Some(tint) = v["tint"].as_array().filter(|t| t.len() == 3) {
+            let k = [0, 1, 2].map(|i| tint[i].as_f64().unwrap_or(100.0).clamp(0.0, 100.0) / 100.0);
+            out.iter_mut().for_each(|c| *c = [0, 1, 2].map(|i| (c[i] as f64 * k[i]).round() as u8));
+        }
+        out
     }
 
     /// Look at OpenRGB's devices and get ours ready. Orders go by a device's number, and when the list changes a number can

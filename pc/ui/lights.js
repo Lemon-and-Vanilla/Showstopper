@@ -55,6 +55,8 @@ let filling = null;
 for (const type of ["click", "input"]) addEventListener(type, (e) => { if (e.target.matches?.("#panel input:not([type=range]), #panel select")) filling = e.target; });
 for (const type of ["change", "focusout"]) addEventListener(type, () => { filling = null; });
 const inUse = () => !!filling?.isConnected || !!document.querySelector("#panel input:active");
+/** An on/off switch with what it does beside it */
+const toggle = (key, text, on, change) => html("label", { className: "kv" }, html("span", { textContent: text }), html("span", { className: "switch" }, put(html("input", { type: "checkbox", checked: on, onchange: (e) => change(e.target.checked) }), key), html("span")));
 const section = (title, ...kids) => html("section", { className: "sec" }, ...(title ? [html("div", { className: "eyebrow", textContent: title })] : []), ...kids);
 /** A round button for any color */
 function anyColor(key, value, pick, className = "sw any", title = "Any color") {
@@ -298,9 +300,24 @@ function drawMoving() {
 /** An effect to pick: its moving picture with its name under it, like the show editor's */
 const fxCard = (key, name, filmName, on, pick, title, own) => put(html("button", { type: "button", className: "fx-card", title: title || name, onclick: pick }, film(filmName, own), html("span", { textContent: name })), key, { "aria-pressed": on });
 
-const LOOKS = [["pulse", "Pulse", "Swells with the bass"], ["spread", "Spread", "Grows outward when it's loud"], ["bars", "Pitch bars", "Low notes to high notes"], ["wave", "Wave", "Each hit rolls along"], ["chase", "Chase", "A spot runs round, faster when loud"],
-  ["beats", "Beat colors", "A new color on every beat"], ["ripple", "Ripple", "Rings spread out on each beat"], ["sparkle", "Sparkle", "Hits throw sparks"], ["meter", "Level meter", "Fills up, green to red"], ["swirl", "Swirl", "Colors spin faster when it's loud"]];
-const OWN_COLORS = ["beats", "swirl", "meter"]; // looks that have colors of their own
+const LOOKS = [["pulse", "Pulse", "Swells with the bass"], ["spread", "Spread", "Grows outward when it's loud"], ["wave", "Wave", "Each hit rolls along"],
+  ["bars", "Pitch bars", "Low notes to high notes"], ["mirror", "Mirror bars", "Low notes in the middle, high notes at the ends"], ["peaks", "Falling peaks", "Pitch bars with a dot that stays up and sinks"],
+  ["beats", "Beat colors", "A new color on every beat"], ["blocks", "Blocks", "Each beat lights the next quarter"], ["bounce", "Bounce", "A ball jumps to the other side on each beat"],
+  ["ripple", "Ripple", "Rings spread out on each beat"], ["burst", "Burst", "Each beat goes off somewhere else"], ["sparkle", "Sparkle", "Hits throw sparks"],
+  ["rain", "Rain", "Each beat lets drops fall"], ["flames", "Flames", "Fire that flares up with the sound"], ["clouds", "Clouds", "Drifting colors that brighten with the sound"],
+  ["chase", "Chase", "A spot runs round, faster when loud"], ["swirl", "Swirl", "Colors spin faster when it's loud"], ["meter", "Level meter", "Fills up, green to red"]];
+/** The ready-made effects: name, what it looks like, and its own colors (READY in scenes.rs) */
+const READY = { aurora: ["Aurora", "Curtains of northern light", ["#00ff6a", "#00d0ff", "#7a00ff"]], lava: ["Lava lamp", "Blobs that drift and melt together", ["#ff2a00", "#ff00a0", "#ff9000"]], fire: ["Fire", "Flames climbing from the bottom", ["#ff1400", "#ff6000", "#ffc030"]],
+  ocean: ["Ocean", "Slow swell with a little foam", ["#0018c0", "#0080ff", "#90fff0"]], sunset: ["Sunset", "Warm colors that drift very slowly", ["#3a00b0", "#ff0070", "#ff6a00", "#ffc040"]], galaxy: ["Galaxy", "Turning arms and twinkling stars", ["#3a00ff", "#d000ff", "#00a0ff"]],
+  plasma: ["Plasma", "Colors that flow into each other", ["#ff0080", "#8000ff", "#00c0ff", "#00ff90"]], silk: ["Silk", "Two colors crossing in waves", ["#ff0060", "#0060ff"]], kaleido: ["Kaleidoscope", "The same on both sides, always changing", ["#ff0040", "#ffb000", "#00e0a0", "#6000ff"]],
+  rain: ["Rain", "Drops running down", ["#00a0ff", "#60e0ff"]], storm: ["Storm", "Dark clouds, and lightning now and then", ["#1020a0", "#c8d8ff"]], bubbles: ["Bubbles", "Bubbles rising and popping", ["#00ffd0", "#0080ff", "#c060ff"]],
+  fireflies: ["Fireflies", "Small lights that come and go", ["#c8ff30", "#ffb020"]], confetti: ["Confetti", "Bright dots in every color", ["#ff0050", "#ffd000", "#00e060", "#0090ff", "#c000ff"]], heartbeat: ["Heartbeat", "Two thumps from the middle", ["#ff0030"]],
+  radar: ["Radar", "A beam that sweeps round", ["#00ff50"]], neon: ["Neon signs", "Glowing tubes that buzz now and then", ["#ff00a0", "#00e0ff", "#ffd000", "#7a30ff"]], glitch: ["Glitch", "Blocks that jump out of place", ["#4000c0", "#00ffe0", "#ff0080"]] };
+/** What of the PC a light can show */
+const GAUGES = { heat: ["Graphics card heat", "From cool to hot as it warms up"], gpu: ["Graphics card work", "How hard the graphics card works"], busy: ["Processor work", "How hard the processor works"] };
+/** The name of the moving picture of an effect with colors of its own; null when it moves the light's design */
+const filmOf = (fx) => fx?.kind === "scene" ? "ready:" + fx.effect : GAUGES[fx?.kind] ? fx.kind : fx?.effect ? "show:" + fx.effect : null;
+const OWN_COLORS = ["beats", "swirl", "meter", "flames", "clouds"]; // looks that have colors of their own
 
 /** Asks for a name in the program's own look; null when it's called off */
 function askName(title, value = "") {

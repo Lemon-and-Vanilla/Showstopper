@@ -5,8 +5,9 @@ use crate::store::{new_id, Store};
 use crate::web;
 use serde_json::{json, Map, Value};
 
-/// How a light is wired and how fast it can be sent to: true whatever look is on, so looks leave them alone
-const WIRING: [&str; 3] = ["turn", "flip", "fps"];
+/// How a light is wired, how fast it can be sent to, and how it mixes and follows a screen: true whatever look is on, so
+/// looks leave them alone
+const WIRING: [&str; 11] = ["turn", "flip", "fps", "tint", "with_screen", "with_music", "vivid", "calm", "ember", "reach", "after"];
 const MOST: usize = 200;
 
 pub fn is_color(c: &Value) -> bool {
@@ -107,12 +108,53 @@ fn wear(store: &mut Store, id: &str) -> Option<String> {
     Some(look["mode"].as_str().unwrap_or("off").to_string())
 }
 
-pub fn use_look(app: &App, id: &str) -> bool {
-    let mode = wear(&mut lock(&app.store), id);
-    if let Some(mode) = &mode {
-        web::set_mode(app, mode); // keeps it all on disk too
+/// Put a saved look on; the lights take `secs` to change to it
+pub fn use_look(app: &App, id: &str, secs: f32) -> bool {
+    let (mode, was) = {
+        let mut store = lock(&app.store);
+        let was = store.data["settings"]["mode"].as_str().unwrap_or("off").to_string();
+        let mode = wear(&mut store, id);
+        if mode.is_some() {
+            store.data["worn"] = json!(id);
+        }
+        if mode.as_ref() == Some(&was) {
+            let _ = store.save(); // what listens or looks at the screen just goes on
+        }
+        (mode, was)
+    };
+    let Some(mode) = mode else { return false };
+    {
+        let mut st = lock(&app.state);
+        st.fade = Some((st.now.clone(), std::time::Instant::now(), secs));
     }
-    mode.is_some()
+    if mode != was {
+        web::set_mode(app, &mode); // keeps it all on disk too
+    }
+    true
+}
+
+/// The look that keeps what was on the lights and saved nowhere, when something changed them by itself
+pub const UNSAVED: &str = "unsaved";
+
+/// What of a light's settings a look would change and somebody could miss
+fn seen(v: &Value) -> Map<String, Value> {
+    let hidden = |k: &str| WIRING.contains(&k) || (k == "px" || k == "painted") && v["painted"] != true;
+    v.as_object().into_iter().flatten().filter(|(k, v)| !v.is_null() && !hidden(k)).map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+
+/// Before the lights change by themselves: when how they are now is in no saved look, it is kept as one
+pub fn keep_unsaved(store: &mut Store) {
+    let mut now = look(store, "Before it changed by itself".into());
+    let desk = |v: &Value| if v["on"] == true { v.clone() } else { Value::Null };
+    let same = |l: &Value| l["mode"] == now["mode"] && desk(&l["desk_fx"]) == desk(&now["desk_fx"])
+        && l["idle"].as_object().is_some_and(|all| all.iter().all(|(id, v)| seen(v) == seen(&now["idle"][id])));
+    let all = list(store, "looks");
+    if all.iter().any(same) || now["idle"].as_object().is_none_or(Map::is_empty) {
+        return;
+    }
+    now["id"] = json!(UNSAVED);
+    all.retain(|l| l["id"] != UNSAVED);
+    all.push(now);
 }
 
 /// Names and ids, for the menu by the clock

@@ -36,6 +36,11 @@ house's `style.css`.
 ## What must stay true
 
 - Keys pressed are only looked at while a typing light is on, and are never saved, logged or sent (`src/effects.rs`).
+- Shortcut keys (`src/hotkeys.rs`) are none until set in Settings. Windows is asked for exactly those combinations; no other key is seen.
+- Ready-made scenes are drawn in `src/scenes.rs`, the music styles in `src/music.rs`. Heat and load come from NVIDIA's own library
+  (`src/sensors.rs`), only while something shows them. The processor's heat needs a driver, so it isn't offered.
+- Immersive (`src/follow.rs`) follows one screen or a part of it. The picture is 48 by 27 dots, stays in memory and only this PC's own page asks for it.
+- Looks can take turns or follow the clock (`src/timer.rs`). They wait for shows and for the owner's hands, and lights saved nowhere are kept as a look first.
 - Switching between the drawn desk and the photo loses neither (`src/desk.rs`).
 
 - Only color commands. A device is painted only while in a "Direct" mode that doesn't save (`src/orgb.rs`), so a

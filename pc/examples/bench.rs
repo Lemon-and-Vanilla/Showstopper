@@ -134,7 +134,7 @@ fn main() {
     let runs = (0..ROUNDS).map(|_| { let t = Instant::now(); showstopper_pc::music::playing(); t.elapsed().as_secs_f64() * 1e3 }).collect();
     say("Asking whether there's sound (once a second, only when nobody is there)", "ms", runs);
     // it looks at the real screen, keeps 48 x 27 averaged colors in memory for a moment, and lights nothing
-    let screen = showstopper_pc::follow::Follow::start();
+    let screen = showstopper_pc::follow::Follow::start(showstopper_pc::follow::Watch::of(&serde_json::json!({})));
     std::thread::sleep(Duration::from_secs(1));
     let runs = (0..3).map(|_| {
         let before = used().0;

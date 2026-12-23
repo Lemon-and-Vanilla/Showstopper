@@ -2,6 +2,7 @@
 use crate::effects::{chance, places, power, Tone};
 use crate::lights::{PcLight, Shape};
 use crate::player::{lock, still_colors, Colors, Source};
+use crate::scenes::{noise, ramp};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -182,7 +183,7 @@ impl Drop for Listen {
 }
 
 /// The ways a light can show the music, by the name the screens use
-pub const LOOKS: [&str; 10] = ["pulse", "spread", "bars", "wave", "chase", "beats", "ripple", "sparkle", "meter", "swirl"];
+pub const LOOKS: [&str; 18] = ["pulse", "spread", "bars", "mirror", "peaks", "wave", "chase", "beats", "ripple", "burst", "sparkle", "rain", "bounce", "blocks", "flames", "clouds", "meter", "swirl"];
 /// Which part of the sound a light follows
 pub const HEAR: [&str; 4] = ["bass", "voice", "high", "all"];
 
@@ -253,6 +254,11 @@ pub struct Motion {
     usual: f32,
     rest: f32,
     count: u32,
+    /// the highest each band of pitch has been, sinking slowly
+    tops: [f32; BANDS],
+    /// how far what drifts has drifted, and where the ball is, 0 to 1
+    clock: f32,
+    ball: f32,
 }
 
 impl Motion {
@@ -264,6 +270,10 @@ impl Motion {
         }
         self.chase = (self.chase + dt * t.pace * (0.12 + s.level * 0.9)).fract();
         self.drift = (self.drift + dt * t.pace * 0.06).fract();
+        self.clock = (self.clock + dt * t.pace * (0.4 + s.level * 1.6)) % 3600.0;
+        for (top, now) in self.tops.iter_mut().zip(s.bands) {
+            *top = (*top - dt * t.pace * 0.55).max(now);
+        }
         // a hit is a beat of the bass, or for the other parts of the sound a jump above what they have been
         self.rest += dt;
         let jump = s.level > self.usual + 0.25 && self.rest > 0.15;
@@ -281,12 +291,19 @@ impl Motion {
             self.hits.push_front((0.0, 0.4 + 0.6 * s.level, self.count));
         }
         self.hue += (self.next - self.hue) * (dt * 14.0).min(1.0);
+        self.ball += ((self.count % 2) as f32 - self.ball) * (dt * 9.0 * t.pace).min(1.0);
     }
 
     /// The level some seconds ago
     fn level(&self, ago: f32) -> f32 {
         self.past.iter().find(|p| p.0 >= ago).map_or(0.0, |p| p.1)
     }
+}
+
+/// How far two places on a light are apart, the short way round
+fn places_apart(a: f32, b: f32, round: bool) -> f32 {
+    let d = (a - b).abs();
+    if round { d.min(1.0 - d) } else { d }
 }
 
 /// One light's picture. `own`: the colors picked for it, already as bright as the light is set. `s`: the sound as it
@@ -297,12 +314,40 @@ pub fn picture(l: &PcLight, t: &Tune, own: &[[u8; 3]], s: &Sound, m: &Motion) ->
     let look = t.look.as_str();
     places(l).into_iter().zip(own).enumerate().map(|(i, (p, own))| {
         let from_low = if round { p.out } else { p.x };
+        let band = |k: f32| ((k * BANDS as f32) as usize).min(BANDS - 1);
+        let bar = |v: f32| if grid { ((v - (1.0 - p.y)) * 6.0 + 0.5).clamp(0.0, 1.0) } else { v * v };
+        // how hot it is here: flames climb from the bottom, or on a row of lights flare up where they stand
+        let flame = noise(p.x * 6.0, p.y * 3.0 + m.clock * 2.4, m.clock) * 0.8 + s.level * 0.95 - if grid || round { (1.0 - p.y) * 0.9 } else { 0.35 };
         let bright = match look {
-            "spread" => ((s.level - p.out) * 3.0).clamp(0.0, 1.0) * (0.4 + 0.6 * s.level),
-            "bars" => {
-                let v = s.bands[((from_low * BANDS as f32) as usize).min(BANDS - 1)];
-                if grid { ((v - (1.0 - p.y)) * 6.0 + 0.5).clamp(0.0, 1.0) } else { v * v }
+            "mirror" => bar(s.bands[band(p.out)]),
+            "peaks" => {
+                let b = band(from_low);
+                // the dot over each bar stays up a while and then sinks
+                let dot = if grid { (1.0 - (m.tops[b] - (1.0 - p.y)).abs() * 7.0).max(0.0) * (m.tops[b] > 0.05) as u8 as f32 } else { m.tops[b].powi(3) };
+                (bar(s.bands[b]) * 0.55).max(dot)
             }
+            "burst" => m.hits.iter().map(|h| {
+                let from = places_apart(p.along, chance(h.2, 5), round);
+                let far = if grid { (p.x - chance(h.2, 5)).hypot((p.y - chance(h.2, 6)) * 0.28) } else { from };
+                (1.0 - (far - h.0 * 0.45).max(0.0) * 9.0).clamp(0.0, 1.0) * (1.0 - h.0 / RING).powi(2) * h.1
+            }).fold(0.0, f32::max),
+            "rain" => m.hits.iter().map(|h| {
+                // each hit lets go of some drops, that fall for as long as its ring would last
+                let (lane, high) = if grid { ((p.x * 22.0) as u32, 1.0 - p.y) } else if round { ((p.x > 0.5) as u32, p.out) } else { ((p.x * 10.0) as u32, 0.5) };
+                let starts = chance(lane, h.2) * 0.35;
+                let behind = high - (1.0 - (h.0 / RING - starts) * 1.9);
+                let falls = !grid && round || chance(lane + 40, h.2) < 0.45;
+                if falls && behind >= 0.0 { (1.0 - behind * 2.2).max(0.0) * h.1 } else { 0.0 }
+            }).fold(0.0, f32::max),
+            "bounce" => (1.0 - (from_low - m.ball).abs() * 3.4).max(0.0).powf(1.4) * (0.2 + 0.8 * s.level),
+            "blocks" => {
+                let mine = ((p.along * 4.0) as u32).min(3);
+                m.hits.iter().filter(|h| h.2 % 4 == mine).map(|h| (1.0 - h.0 / RING) * h.1).fold(s.level * 0.15, f32::max)
+            }
+            "flames" => flame.clamp(0.0, 1.0),
+            "clouds" => (0.15 + 0.85 * s.level) * (0.35 + 0.65 * noise(p.x * 3.0 + m.clock * 0.6, p.y * 1.5, m.clock * 0.7)),
+            "spread" => ((s.level - p.out) * 3.0).clamp(0.0, 1.0) * (0.4 + 0.6 * s.level),
+            "bars" => bar(s.bands[band(from_low)]),
             "wave" => m.level(p.out * WAVE).powf(1.5),
             "chase" => (1.0 - (m.chase - p.along).rem_euclid(1.0) * 2.5).max(0.0).powi(2) * (0.15 + 0.85 * s.level),
             "beats" => 0.25 + 0.75 * s.level,
@@ -316,11 +361,13 @@ pub fn picture(l: &PcLight, t: &Tune, own: &[[u8; 3]], s: &Sound, m: &Motion) ->
             "swirl" => 0.2 + 0.8 * s.level,
             _ => (s.level * 3.0).min(1.0) * (0.4 + 0.6 * s.level),
         };
-        // these three have colors of their own until a palette is picked
+        // these have colors of their own until a palette is picked
         let toned = |k: f32| t.tone.at(k).map(|c| c * t.power);
         let color = match look {
             "beats" => toned(m.hue + p.along * 0.12),
             "swirl" => toned(p.along - m.chase),
+            "clouds" => toned(noise(p.x * 2.0 - m.clock * 0.4, p.y + 5.0, m.clock * 0.5) * 1.4),
+            "flames" if t.tone == Tone::Own => ramp(&[[255, 20, 0], [255, 90, 0], [255, 190, 50]], flame).map(|c| c * t.power),
             "meter" if t.tone == Tone::Own => toned((1.0 - from_low) / 3.0),
             "meter" => toned(from_low * 0.9),
             _ if t.tone != Tone::Own => toned(m.drift + p.along),
@@ -343,7 +390,7 @@ impl Source for Listen {
             self.heard = Instant::now();
         }
         let dt = self.at.replace(Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f32()).min(0.2);
-        lights.iter().map(|l| {
+        lights.iter().filter(|l| idle[&l.id]["with_music"] != false).map(|l| {
             let v = &idle[&l.id];
             let tune = Tune::of(l, v);
             let s = tune.hears(&sound);

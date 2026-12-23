@@ -3,7 +3,7 @@
 
 use showstopper_pc::player::{lock, App};
 use showstopper_pc::store::Store;
-use showstopper_pc::{desk, govee, house, log, looks, orgb, web, window};
+use showstopper_pc::{desk, govee, hotkeys, house, log, looks, orgb, timer, web, window};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -83,6 +83,8 @@ fn main() {
     app.clone().run(orgb::PORT);
     govee::run(app.clone());
     house::run(app.clone());
+    timer::run(app.clone());
+    hotkeys::run(app.clone());
     let mode = lock(&app.store).data["settings"]["mode"].as_str().unwrap_or("off").to_string();
     web::set_mode(&app, &mode);
     if args.iter().any(|a| a == "--headless") {
@@ -114,7 +116,7 @@ fn main() {
                     }
                     id => {
                         if let Some(look) = id.strip_prefix("look:") {
-                            looks::use_look(&picked, look);
+                            looks::use_look(&picked, look, 0.6);
                         } else if let Some(mode) = id.strip_prefix("mode:") {
                             web::set_mode(&picked, mode);
                         }

@@ -37,6 +37,14 @@
   svg [tabindex]:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
   .file { position: relative; } .file input { position: absolute; opacity: 0; width: 1px; height: 1px; } .file:focus-within { box-shadow: var(--focus-ring); }
 
+  .balance { margin-top: var(--s2); } .balance summary { padding: 6px 0; cursor: pointer; color: var(--ink2); } .balance summary:hover { color: var(--ink); } .balance .fld { margin-top: var(--s2); }
+
+  #p-keys .lead { max-width: 640px; }
+  .keys { display: grid; gap: 0; max-width: 640px; } .keys h2 { margin: var(--s5) 0 var(--s2); }
+  .key { display: grid; grid-template-columns: minmax(0, 1fr) 208px 32px; align-items: center; gap: var(--s2) var(--s3); padding: 6px 0; border-top: 1px solid var(--line); }
+  .key b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .key .note { grid-column: 1 / -1; margin: 0; }
+  .key .btn { justify-content: center; } .key .none { color: var(--ink2); } .key .hear { border-color: var(--sel); background: var(--sel-bg); }
+
   .set { display: grid; grid-template-columns: 240px minmax(0, 480px); gap: var(--s2) var(--s6); padding: var(--s5) 0; border-top: 1px solid var(--line); }
   .set:first-child { border: 0; padding-top: 0; }
   .set input:not([type=color]) { flex: 1; min-width: 0; } .set select { width: 220px; }
@@ -63,6 +71,11 @@
       <svg id="svg" class="moving" viewBox="0 0 1600 900" role="group" aria-label="Your desk"></svg></div>
   </section>
 
+  <section id="p-keys" hidden>
+    <div class="lead"><p class="note" id="say-keys" role="status"></p><button class="btn" id="suggest" hidden>Use suggested keys</button></div>
+    <div class="keys" id="keys"></div>
+  </section>
+
   <section id="p-more" hidden>
     <div class="set"><div><h2>When you're away</h2></div>
       <div><div class="row"><label for="away">Dim the lights</label><select id="away"></select></div>
@@ -84,7 +97,7 @@
 </div>
 <script>
 let frame = {}, open = "";
-const PARTS = [["lights", "Your lights"], ["desk", "Your desk"], ["more", "More"]], pages = {};
+const PARTS = [["lights", "Your lights"], ["desk", "Your desk"], ["keys", "Shortcut keys"], ["more", "More"]], pages = {};
 const colorsOf = (id) => { const px = frame[id] || ""; return (b) => "#" + (px.slice(b.i * 6, b.i * 6 + 6) || "000000"); };
 /** Says something in the part it is about */
 const saying = (box) => (words) => { if ($(box).textContent !== words) $(box).textContent = words; };
@@ -93,6 +106,7 @@ const saying = (box) => (words) => { if ($(box).textContent !== words) $(box).te
 pages.lights = (() => {
   const BLINK = "Blink a light to see which one it is. The others go dark meanwhile.", say = saying("#say-lights");
   let lights = [], headers = [], test = null, shown = "", told = 0;
+  const balancing = new Set(); // whose color balance is open
   const tell = (words) => { say(words); told = performance.now() + 7000; }, fail = (e) => tell(e.message);
   const change = (id, more) => api("pc/devices", { id, ...more }).then(take), tryIt = (id, how) => change(id, { test: how });
   const setCount = (id, leds) => api("pc/settings", { light: id, leds }).then(() => setTimeout(() => load().catch(fail), 1500), fail);
@@ -114,6 +128,12 @@ pages.lights = (() => {
     if (round) built.push(html("div", { className: "fld" }, html("span", { textContent: "If the lit one isn't where the picture shows it" }), html("div", { className: "row" },
       button("less " + l.id, "Turn ↺", () => keep({ turn: (l.turn + 1) % n }), {}, "btn"), button("more " + l.id, "Turn ↻", () => keep({ turn: (l.turn + n - 1) % n }), {}, "btn"), button("flip " + l.id, "Other way round", () => keep({ flip: !l.flip }), { "aria-pressed": l.flip }, "btn"))));
     if (l.fps) built.push(slider("fps " + l.id, "Updates a second (lower it if the light skips)", [10, 30, 1], l.fps, (v) => v, (v) => keep({ fps: v })));
+    if (l.after) built.push(html("div", { className: "fld" }, html("span", { textContent: "When Showstopper closes" }), seg("after", "When Showstopper closes", [["before", "As it was before"], ["off", "Turn off"]], l.after, (v) => keep({ after: v }))));
+    const tint = (i, name) => slider(`tint ${i} ${l.id}`, name, [20, 100, 1], l.tint[i], (v) => `${v}%`, (v) => keep({ tint: l.tint.map((x, k) => k === i ? v : x) }));
+    const plain = l.tint.every((v) => v === 100), balance = html("details", { className: "balance", open: balancing.has(l.id), ontoggle: () => { if (!balance.isConnected) return; balance.open ? balancing.add(l.id) : balancing.delete(l.id); } },
+      html("summary", { textContent: plain ? "Color balance" : "Color balance, adjusted" }), html("p", { className: "note", textContent: "Show white on it. If it looks tinted, lower that color until it looks white." }),
+      html("div", { className: "btns" }, toggle("white", "Show white", "Stop", "white", is("white")), ...(plain ? [] : [button("plain " + l.id, "Reset", () => keep({ tint: [100, 100, 100] }), {}, "btn")])), tint(0, "Red"), tint(1, "Green"), tint(2, "Blue"));
+    built.push(put(balance, "balance " + l.id));
     const box = html("section", { className: mine ? "part on" : "part" }, moving(html("canvas", { ariaHidden: "true" }), (cv) => { const got = penOf(cv); if (got) drawDevice(got[0], l, l.online ? colorsOf(l.id) : () => "#000000", [2, 2, got[1] - 4, got[2] - 4]); }),
       html("div", {}, html("b", { textContent: l.name }), html("p", { className: "note", textContent: l.online ? `${order.length} ${l.shape === "grid" ? "keys" : "lights"}` : "Not answering" }),
         html("div", { className: "btns" }, toggle("blink", "Blink", "Stop blinking", "blink", is("blink")), toggle("one", "One at a time", "Stop", order[0], one), ...(round || l.header ? [toggle("round", "Run around", "Stop", "round", is("round"))] : [])),
@@ -341,6 +361,58 @@ pages.desk = (() => {
   return { load: () => load().catch(fail), paint, busy: () => !!document.querySelector("#svg :active") };
 })();
 
+// ---- keys that work in any program
+pages.keys = (() => {
+  const say = saying("#say-keys"), HOW = "They work in any program, also in a game.";
+  const DOES = [["lights", "All lights off, or back on"], ["brighter", "Brighter"], ["dimmer", "Dimmer"], ["next", "Next look"], ["back", "Look before"], ["screen", "Immersive on or off"], ["music", "Music on or off"]];
+  const SUGGESTED = { lights: "Ctrl+Alt+KeyL", brighter: "Ctrl+Alt+ArrowUp", dimmer: "Ctrl+Alt+ArrowDown", next: "Ctrl+Alt+ArrowRight", back: "Ctrl+Alt+ArrowLeft", screen: "Ctrl+Alt+KeyI", music: "Ctrl+Alt+KeyM" };
+  const NAMES = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Win: "Windows", Minus: "-", Equal: "=", Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Backquote: "`", PageUp: "Page Up", PageDown: "Page Down", ScrollLock: "Scroll Lock" };
+  const words = (k) => k.split("+").map((p) => NAMES[p] || p.replace(/^(Key|Digit)/, "").replace(/^Numpad/, "Number Pad ")).join(" + ");
+  let keys = {}, taken = [], looks = [], hearing = null, shown = "";
+  const take = (s) => { ({ keys, taken } = s); draw(); };
+  const send = (change) => api("pc/keys", { keys: change }).then((s) => { say(HOW); take(s); }, (e) => { say(e.message); api("pc/keys", { keys: {} }).catch(() => {}); draw(); });
+  function stop() { if (hearing) { hearing = null; removeEventListener("keydown", hear, true); removeEventListener("blur", quit); } }
+  const quit = () => { stop(); send({}); };
+  function hear(e) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.repeat) return;
+    if (e.key === "Escape") return quit();
+    if (["Control", "Alt", "Shift", "Meta", "AltGraph"].includes(e.key)) return;
+    const does = hearing;
+    stop();
+    send({ [does]: [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", e.code].filter(Boolean).join("+") });
+  }
+  function start(does) {
+    stop();
+    hearing = does;
+    api("pc/keys", { pause: true }).catch(() => {}); // so ones that are set can be pressed here too
+    addEventListener("keydown", hear, true);
+    addEventListener("blur", quit);
+    say("Hold two of Ctrl, Alt, Shift and Windows, and press a key. Esc stops.");
+    draw();
+  }
+  function draw() {
+    $("#suggest").hidden = Object.keys(keys).length > 0;
+    const row = ([does, name]) => {
+      const k = keys[does], on = hearing === does;
+      return html("div", { className: "key" }, html("b", { textContent: name, title: name }), button("key " + does, on ? "Press the keys…" : k ? words(k) : "Set keys", () => on ? quit() : start(does), { "aria-label": `${name}: ${k ? words(k) : "no keys"}` }, on ? "btn hear" : k ? "btn" : "btn none"),
+        ...(k ? [button("unkey " + does, "×", () => send({ [does]: null }), { "aria-label": `Take the keys off ${name}`, title: "Take off" })] : [html("span")]), ...(taken.includes(does) ? [html("p", { className: "note warn", textContent: "Another program already uses these keys. Pick others." })] : []));
+    };
+    keepFocus($("#keys"), () => $("#keys").replaceChildren(...DOES.map(row), ...(looks.length ? [html("h2", { textContent: "Your looks" }), ...looks.map((l) => row(["look:" + l.id, l.name]))] : [])));
+  }
+  $("#suggest").onclick = () => send(SUGGESTED);
+  async function load() {
+    const [s, shelf] = await Promise.all([api("pc/keys"), api("pc/shelf")]), now = JSON.stringify([s, shelf.looks.map((l) => [l.id, l.name])]);
+    if (now === shown || hearing) return;
+    if (!shown) say(HOW);
+    shown = now;
+    looks = shelf.looks.filter((l) => l.id !== "unsaved");
+    take(s);
+  }
+  return { load: () => load().catch((e) => say(e.message)), busy: () => !!hearing };
+})();
+
 // ---- the rest
 pages.more = (() => {
   const pc = (path, body) => api("pc/" + path, body), say = saying("#say-more"), fail = (e) => say(e.message), AWAY = [0, 1, 5, 10, 15, 30, 60];
@@ -382,7 +454,7 @@ pages.more = (() => {
   return { load: () => pc("settings").then(show, fail), busy: () => false };
 })();
 
-/** #lights, #desk or #more */
+/** #lights, #desk, #keys or #more */
 function turnTo(name) {
   open = pages[name] ? name : "lights";
   keepFocus($("#parts"), () => $("#parts").replaceChildren(seg("part", "Settings", PARTS, open, (v) => { history.replaceState(null, "", "#" + v); turnTo(v); }, false)));

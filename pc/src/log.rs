@@ -15,8 +15,9 @@ struct Log {
 
 static LOG: Mutex<Option<Log>> = Mutex::new(None);
 
+/// This PC's date and time, as "2026-01-31 20:15:00"
 #[cfg(windows)]
-fn clock() -> String {
+pub fn clock() -> String {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetLocalTime(t: *mut [u16; 8]);
@@ -26,7 +27,7 @@ fn clock() -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t[0], t[1], t[3], t[4], t[5], t[6])
 }
 #[cfg(not(windows))]
-fn clock() -> String {
+pub fn clock() -> String {
     crate::store::now_ms().to_string()
 }
 

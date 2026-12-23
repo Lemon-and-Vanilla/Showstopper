@@ -1,11 +1,15 @@
 pub mod desk;
 pub mod effects;
 pub mod lights;
+pub mod hotkeys;
 pub mod log;
 pub mod looks;
 pub mod orgb;
 pub mod player;
+pub mod scenes;
+pub mod sensors;
 pub mod store;
+pub mod timer;
 pub mod follow;
 pub mod govee;
 pub mod music;
