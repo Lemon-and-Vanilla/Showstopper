@@ -279,6 +279,21 @@ async function keepColors(change) {
     panel();
   } catch (e) { fail(e); }
 }
+// ---- Music: which program's sound the lights follow
+let programs = [];
+const ANYTHING = "*", KNOWN = { msedge: "Microsoft Edge", chrome: "Google Chrome", vlc: "VLC", steelseriessonar: "SteelSeries Sonar", wallpaper64: "Wallpaper Engine", wmplayer: "Windows Media Player", "microsoft.media.player": "Media Player" };
+const programName = (file) => { const n = file.replace(/\.exe$/i, ""); return KNOWN[n.toLowerCase()] || n[0].toUpperCase() + n.slice(1); };
+const askPrograms = () => api("pc/programs").then((p) => { if (JSON.stringify(p) !== JSON.stringify(programs)) { programs = p; panel(); } }, () => {});
+setInterval(() => { if (!document.hidden && settings.mode === "music") askPrograms(); }, 5000);
+function soundFrom() {
+  const now = settings.music_apps, files = [];
+  for (const f of ["Spotify.exe", ...now, ...programs]) if (f !== ANYTHING && !files.some((x) => x.toLowerCase() === f.toLowerCase())) files.push(f);
+  // more than one program could be typed in before there was a menu: that choice stays until another is made
+  const choices = [[ANYTHING, "Anything playing"], ...(now.length > 1 ? [[now.join("|"), now.map(programName).join(" and ")]] : []), ...files.map((f) => [f, programName(f)])], chosen = now.join("|").toLowerCase();
+  const pick = put(html("select", { ariaLabel: "Which program", onchange: () => api("pc/settings", { music_apps: pick.value.split("|") }).then((x) => { settings = x; panelOf = undefined; sync(); }, fail) },
+    ...choices.map(([v, text]) => html("option", { value: v, textContent: text, selected: v.toLowerCase() === chosen }))), "programs");
+  return section("Listen to", html("div", { className: "fld" }, pick), html("p", { className: "note", textContent: now[0] === ANYTHING ? "Every sound on this PC moves the lights, games and calls too." : "Only this program moves the lights. Missing one? Play something in it and it shows up here." }));
+}
 /** The style, colors and feel of the music lights, for the light that's picked or for all of them */
 function musicParts(its) {
   const same = (key) => its.every((l) => JSON.stringify(l[key]) === JSON.stringify(its[0][key])) ? its[0][key] : undefined, keep = (change) => dress(its.map((l) => l.id), change);
@@ -286,9 +301,8 @@ function musicParts(its) {
   return [section("Style", html("div", { className: "fx-grid" }, ...LOOKS.map(([key, name, what]) => fxCard("look " + key, name, "look:" + key, look === key, () => keep({ music: key }), what)))),
     section("Colors", seg("tone", "Colors with music", [["own", own ? "Its own" : "Your colors"], ["rainbow", "Rainbow"], ["palette", "Palette"]], tone, (v) => keep(v === "palette" ? { colors: v, palette } : { colors: v })),
       ...(tone === "palette" ? [stops("mp", palette, (p) => keep({ palette: p })), paletteGrid("music palette", palette, palettes, (p) => keep({ palette: p }))] : [])),
-    section("Listens to", seg("hear", "Part of the sound", [["bass", "Bass"], ["voice", "Vocals"], ["high", "High"], ["all", "All"]], same("hear"), (v) => keep({ hear: v })), ...(look === "bars" ? [html("p", { className: "note", textContent: "Pitch bars always show every pitch." })] : [])),
-    section("Feel", level("gain", "How strongly it reacts", [.2, 3, .1], (v) => `${v.toFixed(1)}×`), level("glow", "Glow when it's quiet", [0, .6, .02], (v) => `${Math.round(v * 100)}%`), level("pace", "How fast it moves", [.25, 3, .05], (v) => `${v.toFixed(2)}×`)),
-    section("", html("p", { className: "note" }, `Listening to ${(settings.music_apps || []).join(", ")}. `, html("a", { href: "/settings#more", textContent: "Change apps", style: "display:inline-block;padding:4px 0" })))];
+    section("Part of the sound", seg("hear", "Part of the sound", [["bass", "Bass"], ["voice", "Vocals"], ["high", "High"], ["all", "All"]], same("hear"), (v) => keep({ hear: v })), ...(look === "bars" ? [html("p", { className: "note", textContent: "Pitch bars always show every pitch." })] : [])),
+    section("Feel", level("gain", "How strongly it reacts", [.2, 3, .1], (v) => `${v.toFixed(1)}×`), level("glow", "Glow when it's quiet", [0, .6, .02], (v) => `${Math.round(v * 100)}%`), level("pace", "How fast it moves", [.25, 3, .05], (v) => `${v.toFixed(2)}×`))];
 }
 /** Whether these lights join in with a mode; one that doesn't keeps its own colors */
 const joins = (its, key, text) => section("", toggle(key, text, its.every((l) => l[key]), (on) => dress(its.map((l) => l.id), { [key]: on })), ...(its.length === 1 && !its[0][key] ? [html("p", { className: "note", textContent: "It keeps its own colors and effects meanwhile." })] : []));
@@ -375,11 +389,12 @@ function fillPanel() {
   if (!lights.length) { panelOf = undefined; return box.replaceChildren(section("", html("p", { className: "note", textContent: "Colors show up here once there's a light." }))); }
   const title = () => html("div", { className: "insp-h" }, html("h2", { className: "insp-title", textContent: l ? l.name : "Everything" }));
   if (mode !== "off") {
-    const now = JSON.stringify([mode, picked, lights.map((x) => [x.id, x.music, x.colors, x.palette, x.hear, x.gain, x.glow, x.pace, x.with_screen, x.with_music, x.calm, x.vivid, x.ember, x.reach]), palettes, settings.music_apps, settings.screen, screens]);
+    const now = JSON.stringify([mode, picked, lights.map((x) => [x.id, x.music, x.colors, x.palette, x.hear, x.gain, x.glow, x.pace, x.with_screen, x.with_music, x.calm, x.vivid, x.ember, x.reach]), palettes, settings.music_apps, programs, settings.screen, screens]);
     if (panelOf === now || inUse() || $(".area:active")) return;
     panelOf = now;
-    keepFocus(box, () => box.replaceChildren(title(), ...(mode === "screen" ? screenParts(lights.filter((x) => ids.includes(x.id)), l) : [...(l ? [joins([l], "with_music", "Follows the music")] : []), ...(l && !l.with_music ? [] : musicParts(lights.filter((x) => ids.includes(x.id))))]), html("div", { id: "saturation" })));
+    keepFocus(box, () => box.replaceChildren(title(), ...(mode === "screen" ? screenParts(lights.filter((x) => ids.includes(x.id)), l) : [l ? joins([l], "with_music", "Follows the music") : soundFrom(), ...(l && !l.with_music ? [] : musicParts(lights.filter((x) => ids.includes(x.id))))]), html("div", { id: "saturation" })));
     if (mode === "screen" && !screens.length) api("pc/screens").then((s) => { screens = s; panel(); }, () => {});
+    if (mode === "music" && !programs.length) askPrograms();
     drawMoving();
     return;
   }

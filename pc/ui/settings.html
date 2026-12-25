@@ -80,9 +80,6 @@
     <div class="set"><div><h2>When you're away</h2></div>
       <div><div class="row"><label for="away">Dim the lights</label><select id="away"></select></div>
         <p class="note" style="margin-top:8px">They come back when you touch the mouse or keyboard. They never dim during a show, Immersive, music that's playing, or an app that fills the screen.</p></div></div>
-    <div class="set"><div><h2>Music apps</h2></div>
-      <div><div class="row"><input id="apps" aria-label="Music apps"><button class="btn" id="saveApps">Save</button></div>
-        <p class="note" style="margin-top:8px">Music lights listen only to these. Use the apps' file names with commas between them, like Spotify.exe, chrome.exe.</p></div></div>
     <div class="set"><div><h2>House</h2><p class="note" id="house"></p></div>
       <div><div class="row"><input id="server" aria-label="Server address" placeholder="http://homeserver:8080"><button class="btn" id="saveServer">Save</button></div>
         <p class="note" style="margin:8px 0 12px">The address of the server that runs the house lights.</p>
@@ -419,7 +416,8 @@ pages.more = (() => {
   const minutes = (m) => m ? `After ${m} minute${m === 1 ? "" : "s"}` : "Never";
   function show(s) {
     // what was typed stays until it's saved
-    for (const [box, text] of [[$("#apps"), s.music_apps.join(", ")], [$("#server"), s.server]]) if (document.activeElement !== box && box.value === box.defaultValue) box.value = box.defaultValue = text;
+    const box = $("#server");
+    if (document.activeElement !== box && box.value === box.defaultValue) box.value = box.defaultValue = s.server;
     if (document.activeElement !== $("#away")) $("#away").replaceChildren(...[...new Set([...AWAY, s.away])].sort((a, b) => a - b).map((m) => html("option", { value: m, textContent: minutes(m), selected: m === s.away })));
     saying("#house")(!s.server ? "No address yet" : s.server_online ? "Connected" : "No connection");
     saying("#orgb")(s.openrgb ? "Connected. It drives the keyboard and the fans." : "Not running, so the keyboard and the fans can't be changed.");
@@ -428,7 +426,6 @@ pages.more = (() => {
   }
   const saved = (box) => (s) => { $(box).defaultValue = $(box).value; show(s); say("Saved."); };
   $("#away").onchange = () => pc("settings", { away: +$("#away").value }).then(show, fail);
-  $("#saveApps").onclick = () => pc("settings", { music_apps: $("#apps").value.split(",").map((a) => a.trim()).filter(Boolean) }).then(saved("#apps"), fail);
   $("#saveServer").onclick = () => pc("settings", { server: $("#server").value.trim() }).then(saved("#server"), fail);
   $("#saveMouse").onclick = () => {
     if (!confirm("This writes the color into the mouse's memory, along with its other settings such as DPI. Changing it now and then is fine. If the mouse feels different afterward, set its DPI again in its own app. Save it?")) return;

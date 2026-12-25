@@ -1,4 +1,4 @@
-//! Music-reactive: listens to chosen music apps only (not game sound), and moves each light's color with the beat.
+//! Music-reactive: listens to one chosen program (so not to game sound), or to anything that plays, and moves each light's color with the beat.
 use crate::effects::{chance, places, power, Tone};
 use crate::lights::{PcLight, Shape};
 use crate::player::{lock, still_colors, Colors, Source};
@@ -12,6 +12,8 @@ use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 use wasapi::{AudioClient, Direction, SampleType, StreamMode, WaveFormat};
 
 pub const DEFAULT_APPS: [&str; 1] = ["Spotify.exe"];
+/// Chosen instead of a program: everything this PC plays. No file can have this name.
+pub const ANYTHING: &str = "*";
 
 /// The middle of each band of pitch, from bass to treble, in Hz
 const PITCHES: [f32; BANDS] = [60.0, 120.0, 250.0, 500.0, 1000.0, 2200.0, 4800.0, 9500.0];
@@ -98,6 +100,34 @@ fn processes(apps: &[String]) -> Vec<u32> {
         .collect()
 }
 
+/// Parts of Windows and of other programs, which mean nothing in a list; Discord's is heard with Discord
+const PARTS: [&str; 3] = ["audiodg.exe", "msedgewebview2.exe", "discord_media.exe"];
+
+/// The programs that have sound open now, by file name. Showstopper and the parts it runs are left out.
+pub fn programs() -> Vec<String> {
+    let _ = wasapi::initialize_mta();
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let ours = |id: u32| {
+        // a process number can be used again, so a parent chain could go round: 32 steps is plenty
+        std::iter::successors(Some(sysinfo::Pid::from_u32(id)), |p| sys.process(*p)?.parent()).take(32).any(|p| p.as_u32() == std::process::id())
+    };
+    let ids = |i: u32| -> Result<Vec<u32>, wasapi::WasapiError> {
+        let sessions = wasapi::DeviceEnumerator::new()?.get_device_collection(Direction::Render)?.get_device_at_index(i)?.get_iaudiosessionmanager()?.get_audiosessionenumerator()?;
+        Ok((0..sessions.get_count()?).filter_map(|n| sessions.get_session(n).and_then(|s| s.get_process_id()).ok()).collect())
+    };
+    let outputs = wasapi::DeviceEnumerator::new().and_then(|e| e.get_device_collection(Direction::Render)?.get_nbr_devices()).unwrap_or(0);
+    let mut names: Vec<String> = (0..outputs)
+        .flat_map(|i| ids(i).unwrap_or_default())
+        .filter(|id| *id != 0 && !ours(*id)) // 0 is Windows' own sounds
+        .filter_map(|id| Some(sys.process(sysinfo::Pid::from_u32(id))?.name().to_string_lossy().into_owned()))
+        .collect();
+    names.retain(|n| !PARTS.iter().any(|p| n.eq_ignore_ascii_case(p)));
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    names
+}
+
 /// Whether this PC makes any sound just now
 pub fn playing() -> bool {
     let _ = wasapi::initialize_mta();
@@ -105,10 +135,11 @@ pub fn playing() -> bool {
     peak().is_ok_and(|p| p > 0.0005)
 }
 
-pub fn capture(pid: u32, on: &AtomicBool, level: &Mutex<HashMap<u32, Sound>>) -> Result<(), Box<dyn std::error::Error>> {
+/// Listen to a program and its children, or (`only` false) to everything but them
+pub fn capture(pid: u32, only: bool, on: &AtomicBool, level: &Mutex<HashMap<u32, Sound>>) -> Result<(), Box<dyn std::error::Error>> {
     let _ = wasapi::initialize_mta();
     let format = WaveFormat::new(32, 32, SampleType::Float, 48000, 2, None);
-    let mut client = AudioClient::new_application_loopback_client(pid, true)?;
+    let mut client = AudioClient::new_application_loopback_client(pid, only)?;
     client.initialize_client(&format, Direction::Capture, StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 }, None)?;
     let event = client.set_get_eventhandle()?;
     let reader = client.get_audiocaptureclient()?;
@@ -152,16 +183,17 @@ impl Listen {
         let on = Arc::new(AtomicBool::new(true));
         let (l, o) = (level.clone(), on.clone());
         std::thread::spawn(move || {
+            let anything = apps.iter().any(|a| a == ANYTHING);
             // one listener for each running music app, so a paused one doesn't hide the one playing
             while o.load(Ordering::Relaxed) {
-                for pid in processes(&apps) {
+                for pid in if anything { vec![std::process::id()] } else { processes(&apps) } {
                     if lock(&l).contains_key(&pid) {
                         continue;
                     }
                     lock(&l).insert(pid, Sound::default());
                     let (l, o) = (l.clone(), o.clone());
                     std::thread::spawn(move || {
-                        let failed = capture(pid, &o, &l).is_err();
+                        let failed = capture(pid, !anything, &o, &l).is_err();
                         if failed {
                             lock(&l).insert(pid, Sound::default()); // its last loudness doesn't hang on meanwhile
                             std::thread::sleep(Duration::from_secs(5));

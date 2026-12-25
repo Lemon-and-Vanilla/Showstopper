@@ -649,6 +649,7 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
         },
         // what Immersive sees (nothing while it's off), and the screens it can follow
         ("GET", ["screen"]) => reply(200, json!({"sees": lock(&app.state).live_source.as_ref().and_then(|s| s.picture())})),
+        ("GET", ["programs"]) => reply(200, json!(crate::music::programs())),
         ("GET", ["screens"]) => reply(200, json!(crate::follow::screens().into_iter().map(|(id, name, wide)| json!({"id": id, "name": name, "wide": wide})).collect::<Vec<_>>())),
         ("GET", ["setup"]) => reply(200, setup(app)),
         ("GET", ["devices"]) => reply(200, devices(app)),
