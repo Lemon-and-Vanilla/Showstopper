@@ -191,6 +191,8 @@ Read from Glorious CORE 2.1.25; nothing was sent to either device. The keyboard 
 - Third test, same order, byte 11 = 255 and the other settings read fresh from CORE: red, blue, green.
   Dark for a few seconds, blue for about half a second (ours or CORE's saved blue, not known), then dark.
 - Switching layer or profile (FN + Alt + arrows) brings the lights back.
-- Not known: why CORE's lighting stays on and ours does not, and whether colors are kept when unplugged.
-  The keyboard stays out of the PC program. Send it nothing more unless that is explained.
+- After the third test the keyboard was unplugged and plugged in again: it came back lit, in our last color
+  (green; CORE's own saved color was blue). So it took our colors and keeps them in its own memory.
+- Decision: not for shows, as with the mice, since every change may be a write to that memory.
+- Not known: why the lights go dark after our messages until a replug or a layer switch.
 - 0009 is dated 2024-07-26 in its file name and 2024-09-27 in Glorious's changelog, so it is not new.
