@@ -106,7 +106,7 @@ impl<'a> Cursor<'a> {
 pub fn parse_device(index: u32, data: &[u8]) -> io::Result<Device> {
     let mut c = Cursor { b: data, at: 0 };
     c.u32()?; // size
-    let mut d = Device { index, kind: c.u32()? as i32, name: c.text()?, ..Default::default() };
+    let mut d = Device { index, kind: c.u32()? as i32, name: c.text()?.trim_matches('"').to_string(), ..Default::default() }; // QMK keyboards come in quotes
     for _ in 0..5 {
         c.text()?; // vendor, description, version, serial, location (never kept)
     }
@@ -141,6 +141,14 @@ pub fn parse_device(index: u32, data: &[u8]) -> io::Result<Device> {
     for _ in 0..c.u16()? {
         d.leds.push(c.text()?);
         c.u32()?;
+    }
+    // the lights around a keyboard's edge come as a mostly empty grid too, but are no keys: a plain row of lights
+    let mut start = 0;
+    for z in d.zones.iter_mut().filter(|_| d.kind == TYPE_KEYBOARD) {
+        if d.leds.iter().skip(start).take(z.count).all(|l| l.starts_with("Underglow")) {
+            z.matrix = None;
+        }
+        start += z.count;
     }
     for _ in 0..c.u16()? {
         let v = c.take(4)?;
@@ -302,6 +310,36 @@ mod tests {
         let mouse = Device { kind: TYPE_MOUSE, colors: vec![[0; 3]], ..mouse };
         assert!(mouse.saving_mouse() && !mouse.paintable());
         assert!(!Device { active: 1, ..mouse }.saving_mouse());
+    }
+
+    /// The GMMK 3 with QMK, as OpenRGB 1.1 lists it (fewer lights)
+    #[test]
+    fn a_qmk_keyboards_edge_lights_are_no_second_keyboard() {
+        let text = |s: &str| [&(s.len() as u16 + 1).to_le_bytes()[..], s.as_bytes(), &[0]].concat();
+        let words = |w: &[u32]| w.iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<u8>>();
+        let mut b = words(&[0, TYPE_KEYBOARD as u32]);
+        b.extend(text("\"GMMK3 100% ANSI\""));
+        (0..5).for_each(|_| b.extend(text("")));
+        b.extend([1, 0, 0, 0, 0, 0]); // one mode, the active one
+        b.extend(text("Direct"));
+        b.extend(words(&[0; 12]));
+        b.extend([0, 0, 2, 0]); // no colors of its own; two zones
+        for (name, count, cells) in [("Keyboard", 2, [0, 1, u32::MAX, u32::MAX]), ("Underglow", 2, [0, u32::MAX, u32::MAX, 1])] {
+            b.extend(text(name));
+            b.extend(words(&[2, count, count, count]));
+            b.extend(24u16.to_le_bytes());
+            b.extend(words(&[2, 2]));
+            b.extend(words(&cells));
+        }
+        b.extend([4, 0]);
+        for led in ["Key: Q", "Key: W", "Underglow: 104", "Underglow: 105"] {
+            b.extend(text(led));
+            b.extend([0; 4]);
+        }
+        b.extend([0, 0]);
+        let l = crate::lights::lights(&[parse_device(0, &b).unwrap()], &Default::default());
+        let seen: Vec<_> = l.iter().map(|l| (l.id.as_str(), l.name.as_str(), l.grid, l.leds)).collect();
+        assert_eq!(seen, [("pc-keyboard", "GMMK3 100% ANSI", Some((2, 2)), 2), ("pc-gmmk3-100-ansi", "GMMK3 100% ANSI Underglow", None, 2)]);
     }
 
     #[test]

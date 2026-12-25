@@ -159,7 +159,8 @@ pub fn lights(devices: &[Device], counts: &Map<String, Value>) -> Vec<PcLight> {
             if leds == 0 {
                 continue;
             }
-            let name = plug.map_or_else(|| d.name.clone(), |h| h.name.clone());
+            let more = zi > 0 && d.kind == TYPE_KEYBOARD; // told apart from its keys
+            let name = plug.map_or_else(|| if more { format!("{} {}", d.name, z.name) } else { d.name.clone() }, |h| h.name.clone());
             out.push(PcLight { id, name, device: d.index, zone: zi, grid, leds, header: plug.is_some() });
         }
     }

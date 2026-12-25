@@ -23,7 +23,7 @@ The first pass only read the list. A color test followed (below).
 | SteelSeries Apex 7 | yes | 1 zone, 112 LEDs, 6 x 22 key grid | yes (OpenRGB reads its firmware as "Unsupported protocol") |
 | Glorious Model O | yes | 1 zone, 1 LED (the whole mouse is one color) | **no**, see below |
 | Graphics card (Gigabyte RTX 3070), not on the brief's list | yes | 1 zone, 1 LED | yes |
-| GMMK 3 | no | | Windows doesn't see it plugged in |
+| GMMK 3 100% (custom QMK firmware) | yes | 105 keys (8 x 23) and 20 edge lights | yes (2026-12-25; with Glorious's firmware: no) |
 | Nollie 8 | no | | not arrived |
 | Govee monitor backlight | no | | expected: Govee's LAN API, not tried yet |
 
@@ -220,4 +220,13 @@ Read from Glorious CORE 2.1.25; nothing was sent to either device. The keyboard 
 - A bad flash: holding Esc while plugging in is part of the QMK firmware, so it won't rescue one that doesn't start. The fallback
   is a reset button on the circuit board; not confirmed for the 100% ANSI. How to enter flashing mode from Glorious's firmware is
   not confirmed either.
-- Recommendation: wait until Glorious supplies the original GMMK 3 100% ANSI wired .bin and steps. Then the owner flashes.
+- The advice was to wait for the original file from Glorious. The owner chose to go ahead without it.
+
+### Update, 2026-12-25: the GMMK 3 runs QMK and takes live colors
+
+- The owner flashed the ell1010 ANSI file with QMK Toolbox 0.5.0. In flashing mode Windows showed 342D:DFA0; afterwards 504B:320F.
+- OpenRGB 1.1 needs this in its settings file: `"QMKOpenRGBDevices": {"devices": [{"name": "GMMK 3 100%", "usb_vid": "504B",
+  "usb_pid": "320F"}]}`. It then lists the keyboard with "Direct" (not saved automatically): 105 key lights in 8 x 23, not
+  scrambled, and 20 edge lights (10 left, 10 right). OpenRGB calls the FN key's light "4".
+- The owner confirmed the color test: red, green, blue, single keys Q to P, then steady white. It no longer goes dark.
+- `pc/` now shows the edge lights as a plain row, not as a second keyboard, and drops the quote marks around the name.
