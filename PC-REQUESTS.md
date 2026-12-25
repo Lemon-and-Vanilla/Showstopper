@@ -177,3 +177,15 @@ Read from Glorious CORE 2.1.25; nothing was sent to either device. The keyboard 
   2.5 s for all keys. Whether the keyboard keeps these without power is not known: set a color, quit CORE, unplug, plug in again.
 - **Model O Eternal (3794:A000):** the color is part of the mouse's 520-byte settings block, and another owner saw it survive
   unplugging. So no shows, as with the old Model O.
+
+### Update, 2026-12-24: do not send lighting to the GMMK 3 on firmware 0009
+
+- After the update from 0006 to 0009 the keys went dark, with only a dim flash when typing.
+  They worked again later that night, before the test below.
+- A slow test then sent CORE's own single-color messages with CORE closed: settings (command 7)
+  for profile 1, layer 1, then effect (command 2) for red, green, blue and white. Windows accepted
+  all of them, but no color showed: the keys kept their rainbow, then went dark within about a minute.
+- Switching the layer or profile on the keyboard (FN + Alt + arrows) brought the lights back.
+- Likely, not proven: these messages leave the layer they address dark, whoever sends them.
+- Not known: whether it saves colors when unplugged, and how fast it can change. The keyboard
+  stays out of the PC program until this is understood.
