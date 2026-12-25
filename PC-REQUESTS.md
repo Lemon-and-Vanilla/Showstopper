@@ -196,3 +196,6 @@ Read from Glorious CORE 2.1.25; nothing was sent to either device. The keyboard 
 - Decision: not for shows, as with the mice, since every change may be a write to that memory.
 - Not known: why the lights go dark after our messages until a replug or a layer switch.
 - 0009 is dated 2024-07-26 in its file name and 2024-09-27 in Glorious's changelog, so it is not new.
+- Possible later, owner's choice: community QMK firmware for the GMMK 3 100% ANSI adds live per-key color over
+  OpenRGB (ell1010/QMK-OpenRGB, phizuol/QMK-OpenRGB; "viahybrid" files). It replaces Glorious's firmware, so CORE
+  would no longer manage it. A way back to the original firmware was not found; get that from Glorious first.
