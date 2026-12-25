@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 
 /// How a light is wired, how fast it can be sent to, and how it mixes and follows a screen: true whatever look is on, so
 /// looks leave them alone
-const WIRING: [&str; 12] = ["turn", "flip", "fps", "tint", "saturation", "with_screen", "with_music", "vivid", "calm", "ember", "reach", "after"];
+const WIRING: [&str; 13] = ["toggles", "turn", "flip", "fps", "tint", "saturation", "with_screen", "with_music", "vivid", "calm", "ember", "reach", "after"];
 const MOST: usize = 200;
 
 pub fn is_color(c: &Value) -> bool {

@@ -320,6 +320,19 @@ pub fn key_names(d: &Device, l: &PcLight) -> Option<Vec<Option<String>>> {
     Some(cells.iter().map(|c| d.leds.get(start.checked_add(*c as usize)?).map(|k| k.trim_start_matches("Key: ").to_string())).collect())
 }
 
+/// Places on a keyboard with no key take the color of the key nearest to them, so a design that moves has no holes. Its
+/// own row comes first, but the number pad's tall keys can be alone in a row, which then copies the one next to it.
+pub fn settle<T: Clone>(d: Option<&Device>, l: &PcLight, px: &mut [T]) {
+    let (Some((_, wide)), Some(names)) = (l.grid, d.and_then(|d| key_names(d, l))) else { return };
+    let keys: Vec<usize> = (0..names.len().min(px.len())).filter(|i| names[*i].is_some()).collect();
+    for i in (0..names.len().min(px.len())).filter(|i| names[*i].is_none()) {
+        let far = |k: usize| ((i % wide).abs_diff(k % wide) * 2 + (i / wide).abs_diff(k / wide) * 3, i / wide != k / wide);
+        if let Some(k) = keys.iter().min_by_key(|k| far(**k)) {
+            px[i] = px[*k].clone(); // (keys keep their own, so the order doesn't matter)
+        }
+    }
+}
+
 /// Put a light's bulb colours onto its zone's LEDs inside the whole device's colours
 pub fn place(d: &Device, l: &PcLight, colors: &[[u8; 3]], out: &mut [[u8; 3]]) {
     if colors.is_empty() || l.zone >= d.zones.len() {

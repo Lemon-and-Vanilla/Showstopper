@@ -118,6 +118,10 @@ const KEYS = {};
 /** The GMMK 3 100% (it has a light under its logo): the same but for these, and its F keys sit a little closer */
 const GMMK3 = { ...Object.fromEntries(Object.entries(KEYS).map(([k, [x, y, ...size]]) => [k, [x, y && y - .25, ...size]])) };
 [GMMK3["Right Fn"], GMMK3.Menu] = [GMMK3["Right Windows"], GMMK3["Right Fn"]];
+/** The lights down a keyboard's sides, from the top */
+const EDGE = /^(Left|Right) edge (\d+)$/;
+/** What a device's lights are called when they're counted */
+const bulbWord = (l) => l.shape === "grid" && !l.keys?.some((k) => EDGE.test(k)) ? "keys" : "lights";
 const SHORT = { Escape: "Esc", "Print Screen": "PrtSc", "Scroll Lock": "ScrLk", "Pause/Break": "Pause", Backspace: "Back", Insert: "Ins", "Page Up": "PgUp", "Page Down": "PgDn", Delete: "Del", "Num Lock": "Num", "Caps Lock": "Caps", "Left Shift": "Shift", "Right Shift": "Shift", "Left Control": "Ctrl", "Right Control": "Ctrl", "Left Windows": "Win", "Right Windows": "Win", "Left Alt": "Alt", "Right Alt": "Alt", "Right Fn": "Fn", "Up Arrow": "↑", "Down Arrow": "↓", "Left Arrow": "←", "Right Arrow": "→", "\\ (ANSI)": "\\", Space: "" };
 
 /** A point on the edge of a monitor `W` by `H`, `d` of the way round, clockwise from the bottom left */
@@ -143,14 +147,20 @@ function drawingOf(l) {
   if (l.shape === "grid") {
     const LOGO = "Indicator LED", gmmk = l.keys?.includes(LOGO), at = gmmk ? GMMK3 : KEYS;
     const [rows, cols] = l.grid, U = 40, known = l.keys?.some((k) => KEYS[k]), [w, h] = known ? [22.5, gmmk ? 6.25 : 6.5] : [cols, rows];
-    const [mx, my] = gmmk ? [18, 26] : [12, 12]; // how far the case goes past its keys
-    box = [-mx - 8, -my - 8, w * U + 2 * mx + 16, h * U + 2 * my + 16];
+    const edged = l.keys?.some((k) => EDGE.test(k)), side = 14; // lights down both sides of the case
+    const [mx, my] = gmmk ? [18, 26] : [12, 12], out = edged ? side + 12 : 8; // how far the case goes past its keys, and the picture past the case
+    box = [-mx - out, -my - 8, w * U + 2 * (mx + out), h * U + 2 * my + 16];
     back.push({ d: boxPath(-mx, -my, w * U + 2 * mx, h * U + 2 * my, 12), ...BODY });
     const badge = { x: 20.15 * U, y: -my + 6, w: 38, h: 58 }, knob = { x: 22 * U - 4, y: 9, r: 20 };
     if (gmmk) back.push({ d: boxPath(badge.x, badge.y, badge.w, badge.h, 4), ...DEEP }, { d: circlePath(knob.x, knob.y, knob.r), ...DEEP }, { d: circlePath(knob.x, knob.y, knob.r - 5), ...BODY });
     l.px.forEach((_, i) => {
       const name = l.keys ? l.keys[i] : `Light ${i + 1}`;
       if (!name) return;
+      const [, left, nth] = EDGE.exec(name) || [];
+      if (nth) {
+        const tall = (h * U + 2 * my - 16) / 10, x = left === "Left" ? -mx - side - 4 : w * U + mx + 4, y = -my + 8 + (nth - 1) * tall;
+        return bits.push({ i, name, text: "", size: 10, x: x + side / 2, y: y + tall / 2, d: boxPath(x, y + 1.5, side, tall - 3, 4) });
+      }
       if (gmmk && name === LOGO) { // a small bar low on the badge
         const w = badge.w - 14, x = badge.x + 7, y = badge.y + badge.h - 18;
         return bits.push({ i, name: "Light under the logo", text: "", size: 10, x: x + w / 2, y: y + 5, d: boxPath(x, y, w, 10, 5) });

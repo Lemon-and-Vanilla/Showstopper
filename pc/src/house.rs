@@ -352,14 +352,16 @@ fn devices(app: &App) -> Value {
         let v = &store.data["idle"][&l.id];
         let one = v["color"].as_str().unwrap_or("#ff8c32");
         let (n, design) = (lights::bulbs(l), v["px"].as_array().filter(|p| !p.is_empty()));
-        let px = design.filter(|_| v["painted"] == true).map_or(vec![json!(one); n], |p| (0..n).map(|i| p[i * p.len() / n].clone()).collect());
-        let keys = boards.iter().find(|d| d.index == l.device).and_then(|d| lights::key_names(d, l));
+        let mut px = design.filter(|_| v["painted"] == true).map_or(vec![json!(one); n], |p| (0..n).map(|i| p[i * p.len() / n].clone()).collect());
+        let board = boards.iter().find(|d| d.index == l.device);
+        lights::settle(board, l, &mut px);
+        let keys = board.and_then(|d| lights::key_names(d, l));
         let strip = l.id == crate::govee::LIGHT;
         json!({"fps": strip.then(|| v["fps"].as_u64().unwrap_or(crate::govee::FPS)), "zones": strip.then_some(crate::govee::ZONES),
                "header": l.header, "leds": l.leds, "id": l.id, "name": l.name, "shape": shape_name(l), "grid": l.grid, "keys": keys, "px": px, "online": online,
                "painted": v["painted"] == true, "design": design.is_some(), "on": v["on"] != false,
                "brightness": v["brightness"].as_f64().unwrap_or(60.0), "turn": v["turn"].as_u64().unwrap_or(0), "flip": v["flip"] == true,
-               "music": v["music"].as_str().unwrap_or(crate::music::usual_look(l)), "fx": v["fx"], "typing": v["typing"], "palette": v["palette"],
+               "music": v["music"].as_str().unwrap_or(crate::music::usual_look(l)), "fx": v["fx"], "typing": v["typing"], "toggles": v["toggles"], "palette": v["palette"],
                "colors": match effects::Tone::of(v) { effects::Tone::Own => "own", effects::Tone::Rainbow => "rainbow", effects::Tone::Palette(_) => "palette" },
                "hear": v["hear"].as_str().unwrap_or("bass"), "gain": v["gain"].as_f64().unwrap_or(1.0), "with_screen": v["with_screen"] != false, "with_music": v["with_music"] != false, "vivid": v["vivid"].as_f64().unwrap_or(1.0), "calm": v["calm"].as_f64().unwrap_or(0.0),
                "ember": v["ember"].as_f64().unwrap_or(0.0), "reach": v["reach"].as_f64().unwrap_or(1.0), "tint": v["tint"].as_array().cloned().unwrap_or_else(|| vec![json!(100); 3]), "after": strip.then(|| v["after"].as_str().unwrap_or("before")),
@@ -409,6 +411,12 @@ fn fits_typing(t: &Value, l: &lights::PcLight) -> bool {
         && or_none(&t["blend"], BLENDS.contains(&t["blend"].as_str().unwrap_or(""))) && or_none(&t["strength"], t["strength"].as_f64().is_some_and(|s| (0.05..=1.0).contains(&s)))
 }
 
+/// The keys that stay lit while they're on, their color and how it mixes
+fn fits_toggles(t: &Value, l: &lights::PcLight) -> bool {
+    t.is_null() || l.grid.is_some() && t["keys"].as_array().is_some_and(|k| k.len() <= 150 && k.iter().all(|k| k.as_str().is_some_and(effects::can_press)))
+        && looks::is_color(&t["color"]) && BLENDS.contains(&t["blend"].as_str().unwrap_or("")) && between(&t["strength"], 0.05, 1.0) && t["strength"].is_number()
+}
+
 /// A light's settings for a picture of it: easier to see at full brightness
 fn shown(mut v: Value) -> Value {
     if v.is_object() {
@@ -418,15 +426,22 @@ fn shown(mut v: Value) -> Value {
     v
 }
 
+/// A light's colors at rest with these settings
+fn design(app: &App, l: &lights::PcLight, v: &Value) -> Vec<[u8; 3]> {
+    let mut px = crate::player::still_colors(&json!({&l.id: v}), l);
+    lights::settle(lock(&app.state).devices.iter().find(|d| d.index == l.device), l, &mut px);
+    px
+}
+
 /// What each way of moving does to the design a light has; nothing when that is all dark
 fn moves(app: &App, id: &str) -> Option<Value> {
     let l = lock(&app.state).lights.iter().find(|l| l.id == id)?.clone();
     let v = shown(lock(&app.store).data["idle"][id].clone());
-    effects::moves(&l, &crate::player::still_colors(&json!({id: v}), &l))
+    effects::moves(&l, &design(app, &l, &v))
 }
 
-/// The typing light of a keyboard mixed in every way, over what it shows; nothing when it has none on
-fn blends(app: &App, id: &str) -> Option<Value> {
+/// The typing light of a keyboard, or its keys that stay lit, mixed in every way over what it shows; nothing when it has none on
+fn blends(app: &App, id: &str, which: &str) -> Option<Value> {
     let (l, keys) = {
         let st = lock(&app.state);
         let l = st.lights.iter().find(|l| l.id == id)?.clone();
@@ -437,8 +452,8 @@ fn blends(app: &App, id: &str) -> Option<Value> {
         let store = lock(&app.store);
         (shown(store.data["idle"][id].clone()), store.data["desk_fx"].clone(), store.data["layout"].clone())
     };
-    let design = crate::player::still_colors(&json!({id: v}), &l);
-    effects::blends(&l, &v, &keys, (desk["on"] == true).then_some((&desk, &layout)), &design)
+    let design = design(app, &l, &v);
+    effects::blends(which, &l, &v, &keys, (desk["on"] == true).then_some((&desk, &layout)), &design)
 }
 
 const COLORS: [&str; 3] = ["own", "rainbow", "palette"];
@@ -509,8 +524,8 @@ fn dress(app: &App, body: &Value) -> Reply {
             return reply(400, json!({"error": "That can't be set on this light."}));
         }
     }
-    // these two can be set to nothing
-    for (key, fits) in [("fx", fits_fx(&body["fx"], &l)), ("typing", fits_typing(&body["typing"], &l))] {
+    // these can be set to nothing
+    for (key, fits) in [("fx", fits_fx(&body["fx"], &l)), ("typing", fits_typing(&body["typing"], &l)), ("toggles", fits_toggles(&body["toggles"], &l))] {
         let Some(v) = body.get(key) else { continue };
         if !fits {
             return reply(400, json!({"error": "That effect can't be set on this light."}));
@@ -642,7 +657,7 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
         ("POST", ["across"]) => across(app, body),
         ("GET", ["previews"]) => reply(200, effects::previews().clone()),
         ("GET", ["moves", id]) => reply(200, moves(app, id).unwrap_or_else(|| json!({}))),
-        ("GET", ["blends", id]) => reply(200, blends(app, id).unwrap_or_else(|| json!({}))),
+        ("GET", ["blends", id, which @ ("typing" | "toggles")]) => reply(200, blends(app, id, which).unwrap_or_else(|| json!({}))),
         ("POST", ["desk"]) if body["drawn"].is_boolean() => {
             let all = lock(&app.state).lights.clone();
             let mut store = lock(&app.store);

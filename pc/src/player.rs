@@ -319,7 +319,11 @@ impl App {
         };
         let mut st = lock(&self.state);
         let State { local, house, live_source, lights, live, devices, .. } = &mut *st;
-        let mut out = live.resting(lights, &idle, desk.as_ref().map(|d| (d, &layout)), |l| still_colors(&idle, l));
+        let mut out = live.resting(lights, &idle, desk.as_ref().map(|d| (d, &layout)), |l| {
+            let mut px = still_colors(&idle, l);
+            lights::settle(devices.iter().find(|d| d.index == l.device), l, &mut px);
+            px
+        });
         let now = Instant::now();
         let mut playing = false;
         for (slot, theirs) in [(local, false), (house, true)] {
@@ -346,7 +350,7 @@ impl App {
             out.extend(source.colors(lights, &idle));
             quiet = source.quiet();
         }
-        let typing = lights.iter().find(|l| l.grid.is_some() && idle[&l.id]["typing"]["kind"].is_string()).filter(|_| !playing);
+        let typing = lights.iter().find(|l| l.grid.is_some() && (idle[&l.id]["typing"]["kind"].is_string() || !crate::effects::picked(&idle[&l.id]).is_empty())).filter(|_| !playing);
         match typing.and_then(|l| Some((l, out.get_mut(&l.id)?))) {
             Some((l, px)) => {
                 let names = || devices.iter().find(|d| d.index == l.device).and_then(|d| lights::key_names(d, l)).unwrap_or_default();

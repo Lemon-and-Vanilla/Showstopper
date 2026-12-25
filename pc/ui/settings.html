@@ -135,7 +135,7 @@ pages.lights = (() => {
       html("div", { className: "btns" }, toggle("white", "Show white", "Stop", "white", is("white")), ...(plain ? [] : [button("plain " + l.id, "Reset", () => keep({ tint: [100, 100, 100] }), {}, "btn")])), tint(0, "Red"), tint(1, "Green"), tint(2, "Blue"));
     built.push(put(balance, "balance " + l.id));
     const box = html("section", { className: mine ? "part on" : "part" }, moving(html("canvas", { ariaHidden: "true" }), (cv) => { const got = penOf(cv); if (got) drawDevice(got[0], l, l.online ? colorsOf(l.id) : () => "#000000", [2, 2, got[1] - 4, got[2] - 4]); }),
-      html("div", {}, html("b", { textContent: l.name }), html("p", { className: "note", textContent: l.online ? `${order.length} ${l.shape === "grid" ? "keys" : "lights"}` : "Not answering" }),
+      html("div", {}, html("b", { textContent: l.name }), html("p", { className: "note", textContent: l.online ? `${order.length} ${bulbWord(l)}` : "Not answering" }),
         html("div", { className: "btns" }, toggle("blink", "Blink", "Stop blinking", "blink", is("blink")), toggle("one", "One at a time", "Stop", order[0], one), ...(round || l.header ? [toggle("round", "Run around", "Stop", "round", is("round"))] : [])),
         ...(one ? [html("div", { className: "row", style: "margin-top:8px" }, button("prev " + l.id, "◀", () => step(-1), { "aria-label": "The light before" }, "btn"), html("span", { textContent: l.keys?.[test.how] || `Light ${test.how + 1} of ${n}` }), button("next " + l.id, "▶", () => step(1), { "aria-label": "The next light" }, "btn"))] : [])),
       html("div", {}, ...built));
@@ -312,7 +312,7 @@ pages.desk = (() => {
       const d = devices.find((x) => x.id === l.light), h = l.handles, px = frame[l.light] || frame[l.id] || "";
       if (!d) continue;
       // two spots in the device's own picture, and where they are on the desk
-      const bits = drawingOf(d).bits, [from, to, a, b] = l.shape === "grid" ? [[20, 20], d.keys ? [880, Math.max(...bits.map((b) => b.y))] : [d.grid[1] * 40 - 20, d.grid[0] * 40 - 20], h[0], h[3]] : l.shape === "loop" ? [[0, 0], [800, 450], h[0], h[3]] : l.shape === "ring" ? [[-170, -170], [170, 170], h[0], h[1]] : [[20, bits[0].y], [d.px.length * 40 - 20, bits[0].y], h[0], h[1]];
+      const bits = drawingOf(d).bits, [from, to, a, b] = l.shape === "grid" ? [Math.min, Math.max].map((f) => [f(...bits.map((b) => b.x)), f(...bits.map((b) => b.y))]).concat([h[0], h[3]]) : l.shape === "loop" ? [[0, 0], [800, 450], h[0], h[3]] : l.shape === "ring" ? [[-170, -170], [170, 170], h[0], h[1]] : [[20, bits[0].y], [d.px.length * 40 - 20, bits[0].y], h[0], h[1]];
       const level = l.shape === "ring" || l.shape === "strip" ? l.shape === "ring" || d.px.length > 2 && h.length === 2 && Math.abs(a[1] - b[1]) < 3 : [h[1], h[2]].every((c, i) => Math.abs(c[0] - (i ? a : b)[0]) < 3 && Math.abs(c[1] - (i ? b : a)[1]) < 3);
       if (!level) { // tilted, bent or tiny: plain dots
         l.bulbs.forEach(([x, y], i) => { p.fillStyle = "#" + (px.slice(i * 6, i * 6 + 6) || "20262b"); p.beginPath(); p.arc(x, y, Math.min(9, gap(l) * .4), 0, 7); p.fill(); });

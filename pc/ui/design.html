@@ -23,6 +23,7 @@
   }
   #board { max-height: max(280px, 100vh - var(--above, 208px)); }
   #tools .undo { width: 32px; padding: 0; display: inline-grid; place-items: center; }
+  #board .bit.chosen { stroke: #fff; stroke-width: 3; } #board.picking .bit { cursor: pointer; }
 </style>
 </head>
 <body>
@@ -44,7 +45,7 @@ const fail = (e) => { say(e.message); told = performance.now() + 7000; }; // it 
 const COOL_TO_HOT = ["#0048ff", "#00ff48", "#ffd000", "#ff0000"];
 let gpu = null, effectShelf = null, shelfFor = "";
 let lights = [], mode = "off", desk = null, id = null, live = false, frame = {}, undo = [], redo = [], effects = [], shelf = { palettes: [], designs: [], looks: [] };
-let tool = "brush", size = "one", mirror = false, brush = "#ff0000", part = "Everything", tab = "colors", span = "one";
+let tool = "brush", size = "one", mirror = false, brush = "#ff0000", part = "Everything", tab = "colors", span = "one", keyShelf = "press";
 let grad = { colors: [...PALETTES[1][1]], sharp: false, repeat: "once" }, ends = null, last = "";
 const light = () => lights.find((l) => l.id === id);
 
@@ -56,22 +57,12 @@ function groups(l) {
   if (l.shape === "grid") {
     const key = (test) => by((b) => l.keys?.[b.i] && test(l.keys[b.i]));
     return { Everything: all, WASD: key((k) => "WASD".includes(k)), Arrows: key((k) => k.endsWith("Arrow")), Letters: key((k) => /^[A-Z]$/.test(k)), Numbers: key((k) => /^\d$/.test(k)),
-      "F keys": key((k) => /^F\d+$/.test(k)), "Number pad": key((k) => k.startsWith("Number Pad") || k === "Num Lock") };
+      "F keys": key((k) => /^F\d+$/.test(k)), "Number pad": key((k) => k.startsWith("Number Pad") || k === "Num Lock"), "Left side": key((k) => k.startsWith("Left edge")), "Right side": key((k) => k.startsWith("Right edge")) };
   }
   if (l.shape === "loop") return { Everything: all, Top: by((b) => b.y <= 0), Bottom: by((b) => b.y >= 450), Left: by((b) => b.x <= 0), Right: by((b) => b.x >= 800) };
   return { Everything: all, "Every other": all.filter((_, k) => k % 2 === 0), "The rest": all.filter((_, k) => k % 2) };
 }
 const chosen = (l) => { const g = groups(l); return g[part]?.length ? g[part] : g.Everything; };
-/** Places on a keyboard with no key take their neighbour's color, so a design that moves has no holes */
-function settle(l) {
-  if (l.shape !== "grid" || !l.keys) return;
-  const cols = l.grid[1];
-  l.keys.forEach((name, i) => {
-    if (name) return;
-    const row = Math.floor(i / cols) * cols;
-    for (let d = 1; d < cols; d++) for (const k of [i - d, i + d]) if (k >= row && k < row + cols && l.keys[k]) { l.px[i] = l.px[k]; return; }
-  });
-}
 
 // ---- the drawing
 let shapes = [];
@@ -143,7 +134,6 @@ function fillWith(which, colorOf) {
 }
 function saveDesign() {
   allowed = null;
-  settle(light());
   light().painted = true;
   paint();
   tools();
@@ -287,6 +277,7 @@ function dragging(move, done) {
 board.onpointerdown = (e) => {
   const i = under(e), end = e.target.dataset?.end;
   if (e.button || !light()) return;
+  if (pickingKeys()) return i !== undefined && pickKey(+i);
   if (!end && i !== undefined && other(+i)) return;
   if (live) return say("This is what the light shows right now. Pick a tool above to paint.");
   if (tool === "line" || tool === "circle") {
@@ -314,7 +305,7 @@ board.oncontextmenu = (e) => {
   const c = i === undefined ? "" : live ? "#" + ((frame[l.id] || "").slice(i * 6, i * 6 + 6) || "000000") : l.px[i];
   const paintIt = (which, color) => { ends = null; drawEnds(); fillWith(which, () => color); };
   pcMenu(e, l.id, [
-    ...(c ? [{ title: l.keys?.[i] ? `Key ${l.keys[i]}` : `Light ${+i + 1}` }, { colors: [...SWATCHES.filter(([n]) => n !== "Sky"), ["Off", "#000000"]], go: (color) => paintIt([+i], color) },
+    ...(c ? [{ title: EDGE.test(l.keys?.[i]) ? l.keys[i] : l.keys?.[i] ? `Key ${l.keys[i]}` : `Light ${+i + 1}` }, { colors: [...SWATCHES.filter(([n]) => n !== "Sky"), ["Off", "#000000"]], go: (color) => paintIt([+i], color) },
       { text: "Pick up its color", go: () => { brush = c; tool = "brush"; ends = null; drawEnds(); tab = "colors"; if (live) setLive(false); all(); } },
       { text: "Fill everything with its color", go: () => paintIt(l.px.map((_, k) => k), c) }] : []),
     { text: "Undo", off: !undo.length || live, go: () => step(undo, redo) }, { text: "Redo", off: !redo.length || live, go: () => step(redo, undo) }]);
@@ -329,7 +320,7 @@ board.onkeydown = (e) => {
     document.activeElement.setAttribute("tabindex", -1);
     next.setAttribute("tabindex", 0);
     next.focus();
-  } else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!other(shapes[at].i) && !live && tool === "brush") fillWith([...covered(shapes[at].i)], () => brush); }
+  } else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (pickingKeys()) pickKey(shapes[at].i); else if (!other(shapes[at].i) && !live && tool === "brush") fillWith([...covered(shapes[at].i)], () => brush); }
 };
 function step(from, to) {
   if (!from.length || !light() || !mayPaint()) return;
@@ -364,10 +355,9 @@ function tools() {
     html("span", { className: "gap" }), undoOne, redoOne));
 }
 function cards() {
-  const shapeWord = { grid: "keys", loop: "lights", ring: "lights", strip: "lights" };
   keepFocus($("#tabs"), () => $("#tabs").replaceChildren(...lights.map((x) => {
     const cv = moving(html("canvas", { ariaHidden: "true" }), (c) => { const got = penOf(c); if (got) { const now = frame[x.id] || ""; drawDevice(got[0], x, (b) => "#" + (now.slice(b.i * 6, b.i * 6 + 6) || "000000"), [6, 6, got[1] - 12, got[2] - 12]); } });
-    const what = x.online === false ? "Not answering" : !x.on ? "Off" : `${drawingOf(x).bits.length} ${shapeWord[x.shape]}`;
+    const what = x.online === false ? "Not answering" : !x.on ? "Off" : `${drawingOf(x).bits.length} ${bulbWord(x)}`;
     return put(html("button", { type: "button", className: "dev", onclick: () => { history.replaceState(null, "", "#" + encodeURIComponent(x.id)); last = ""; load().catch(fail); } }, cv, html("b", { textContent: x.name }), html("small", { textContent: what })), "tab " + x.id, { "aria-pressed": x.id === id, "data-light": x.id });
   })));
 }
@@ -404,7 +394,6 @@ const TABS = {
     const copyTo = (x) => {
       if ((x.painted || x.design) && !confirm(`This replaces the design on ${x.name}.`)) return;
       const px = fitted(l, x);
-      settle({ ...x, px });
       keep({ px }, x.id).then((ok) => ok && say(`Copied to ${x.name}.`));
     };
     return [
@@ -485,17 +474,45 @@ const TABS = {
     return parts;
   },
   typing(l) {
+    const which = section("", seg("key shelf", "What keys do", [["press", "When pressed"], ["on", "Stay lit"]], keyShelf, (v) => { keyShelf = v; panel(); }));
+    return [which, ...(keyShelf === "on" ? staying(l) : pressing(l))];
+  },
+};
+/** The keys that stay lit while they're on. They're picked on the picture. */
+const LOCKS = ["Caps Lock", "Num Lock", "Scroll Lock"], cantPress = (k) => ["Right Fn", "Number Pad Enter", "Light under the logo"].includes(k) || EDGE.test(k);
+const pickingKeys = () => tab === "typing" && keyShelf === "on";
+function setStay(l, more) {
+  l.toggles = { keys: [], color: "#ffffff", blend: "normal", strength: 1, ...l.toggles, ...more }; // at once, so quick clicks add up
+  keep({ toggles: l.toggles });
+  panel();
+}
+function pickKey(i) {
+  const l = light(), name = shapes.find((s) => s.i === i).name, keys = l.toggles?.keys || [];
+  if (cantPress(name)) { say(name === "Number Pad Enter" ? "Windows can't tell this Enter from the big one. Pick the big one." : name === "Right Fn" ? "Windows can't see the Fn key, so it can't stay lit." : "That's not a key, so it can't stay lit."); told = performance.now() + 5000; return; }
+  setStay(l, { keys: keys.includes(name) ? keys.filter((k) => k !== name) : [...keys, name] });
+}
+function staying(l) {
+  const t = l.toggles, keys = t?.keys || [], can = [...new Set(drawingOf(l).bits.map((b) => b.name))].filter((k) => !cantPress(k)), locks = can.filter((k) => LOCKS.includes(k));
+  const all = (key, name, which) => button(key, name, () => setStay(l, { keys: which }), { "aria-pressed": keys.length === which.length && which.every((k) => keys.includes(k)) });
+  return [section("Keys that stay lit", html("div", { className: "btns" }, all("stay none", "None", []), all("stay locks", "Lock keys", locks), all("stay all", "Every key", can)),
+      html("p", { className: "note", textContent: "Or click keys on the picture. Press a key once to light it, and again to turn it back. Caps, Num and Scroll Lock show whether they're really on." })),
+    ...(keys.length ? [section("Color", swatches("sc", t.color, (color) => setStay(l, { color }))), ...mixing(l, t, (more) => setStay(l, more)),
+      section("", slider("stay strength", "Strength", [5, 100, 5], Math.round(t.strength * 100), (v) => `${v}%`, (v) => setStay(l, { strength: v / 100 })))] : [])];
+}
+/** The same words for keys that stay lit */
+const mixWords = (words) => pickingKeys() ? words.replace(/typing (color|light)/g, "key $1") : words;
+const mixing = (l, t, set) => [section("How it mixes with your colors", html("div", { className: "fx-grid blends" }, ...Object.entries(BLENDS).map(([k, [name, what]]) => blendCard(l, k, name, what, (t.blend || "normal") === k, () => set({ blend: k })))),
+  html("p", { className: "note", textContent: mixWords(BLENDS[t.blend || "normal"][1]) }), put(html("p", { className: "note warn", role: "status", hidden: true }), "blend warning"))];
+function pressing(l) {
     const t = l.typing, set = (more) => keep({ typing: { kind: "ripple", color: "#ffffff", colors: "own", speed: 1, blend: "normal", strength: 1, ...t, ...more } }), tone = t?.colors || "own", palette = t?.palette || grad.colors;
     return [section("When you press a key", html("div", { className: "fx-grid" }, fxCard("typing off", "Nothing", "", !t, () => keep({ typing: null })), ...Object.entries(TYPING).map(([k, name]) => fxCard("typing " + k, name, "typing:" + k, t?.kind === k, () => set({ kind: k })))),
         html("p", { className: "note", textContent: "Runs on top of whatever the keyboard shows, except during a show. Which key you press is only used for the light. It's never saved or sent anywhere." })),
       ...(t ? [...(t.kind === "heat" ? [] : [section("Color", seg("tone", "Typing color", [["own", "One color"], ["rainbow", "Rainbow"], ["palette", "Palette"]], tone, (v) => set(v === "palette" ? { colors: v, palette } : { colors: v })),
           ...(tone === "own" ? [swatches("tc", t.color, (c) => set({ color: c }))] : tone === "palette" ? [stops("tp", palette, (p) => set({ palette: p })), myPalettes("typing palette", palette, (p) => set({ palette: p }))] : []))]),
-        section("How it mixes with your colors", html("div", { className: "fx-grid blends" }, ...Object.entries(BLENDS).map(([k, [name, what]]) => blendCard(l, k, name, what, (t.blend || "normal") === k, () => set({ blend: k })))),
-          html("p", { className: "note", textContent: BLENDS[t.blend || "normal"][1] }), put(html("p", { className: "note warn", role: "status", hidden: true }), "blend warning")),
+        ...mixing(l, t, set),
         section("", slider("strength", "Strength", [5, 100, 5], Math.round((t.strength ?? 1) * 100), (v) => `${v}%`, (v) => set({ strength: v / 100 })),
           slider("tspeed", "Speed", [.2, 4, .1], t.speed ?? 1, (v) => `${v.toFixed(1)}×`, (v) => set({ speed: v })))] : [])];
-  },
-};
+}
 const MOVES = { flow: "Flow", breathe: "Breathe", shimmer: "Shimmer", twinkle: "Twinkle", ripple: "Ripple", wave: "Wave", comet: "Comet", hue: "Color drift" };
 const TYPING = { ripple: "Ripple", spark: "Spark", splash: "Splash", beam: "Beam", cross: "Cross", trail: "Trail", heat: "Heat map", pulse: "Pulse" };
 // how the typing light mixes with what's under it: its name, what it does, and why it might not be seen
@@ -530,10 +547,11 @@ const blendCard = (l, key, name, what, on, pick) => put(html("button", { type: "
   }), html("span", { textContent: name })), "blend " + key, { "aria-pressed": on });
 /** The pictures are made by the code that drives the lights, again whenever something in them changed */
 function askMixes(l) {
-  const t = l.typing, about = JSON.stringify([l.id, l.px, l.fx, desk, { ...t, blend: 0 }]);
+  const which = pickingKeys() ? "toggles" : "typing", about = JSON.stringify([which, l.id, l.px, l.fx, desk, { ...l[which], blend: 0 }]);
   if (about !== mixesAsked) {
+    if (JSON.parse(mixesAsked || "[]")[0] !== which) mixes = {};
     mixesAsked = about;
-    saving.then(() => api("pc/blends/" + encodeURIComponent(l.id))).then((m) => {
+    saving.then(() => api(`pc/blends/${encodeURIComponent(l.id)}/${which}`)).then((m) => {
       if (about !== mixesAsked) return; // changed again meanwhile
       mixes = Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { ...v, frames: v.frames.map(colorsIn) }]));
       mixesFor = about;
@@ -544,12 +562,12 @@ function askMixes(l) {
 }
 /** Says so when the way picked can't be seen on this design, so it doesn't look broken */
 function sayMix() {
-  const p = document.querySelector('[data-key="blend warning"]'), t = light()?.typing;
+  const p = document.querySelector('[data-key="blend warning"]'), t = light()?.[pickingKeys() ? "toggles" : "typing"];
   if (!p || !t) return;
   const way = t.blend || "normal", part = mixesFor === mixesAsked ? mixes[way]?.shows ?? 1 : 1;
   const words = part >= .9 ? "" : (part < .02 ? "You won't see this on your design. " : `You'll only see this on ${part < .5 ? "some" : "part"} of your keys. `) + ((t.strength ?? 1) < .3 ? "The strength is low." : t.kind === "heat" ? "Try another way of mixing, or a different design." : BLENDS[way][2]);
   p.hidden = !words;
-  if (p.textContent !== words) p.textContent = words;
+  if (p.textContent !== mixWords(words)) p.textContent = mixWords(words);
 }
 function fillPanel() {
   const l = light(), box = $("#panel");
@@ -557,14 +575,16 @@ function fillPanel() {
   if (tab === "typing" && l.shape !== "grid") { tab = "colors"; if (live) return setLive(false); }
   const names = [["colors", "Colors"], ["effects", "Effects"], ...(l.shape === "grid" ? [["typing", "Typing"]] : [])];
   box.replaceChildren(html("div", { className: "seg-top" }, seg("panel", "Panel", names, tab, (v) => { tab = v; setLive(v !== "colors"); box.scrollTop = 0; })), ...isOff(l), ...TABS[tab](l));
-  if (tab === "typing" && l.typing) askMixes(l);
+  if (tab === "typing" && (keyShelf === "on" ? l.toggles?.keys.length : l.typing)) askMixes(l);
+  board.classList.toggle("picking", pickingKeys());
+  for (const s of shapes) s.shape.classList.toggle("chosen", pickingKeys() && !!l.toggles?.keys.includes(s.name));
   if (tab === "effects") askMoves(l);
   drawMoving();
 }
 function hint() {
   if (performance.now() < told) return;
   const busy = { screen: "Immersive is on", music: "Music lights are on" }[mode], how = { brush: "Pick a color, then click or drag over the lights.", line: "Drag from one point to another: the gradient runs between them. Drag the dots to adjust it.", circle: "Drag from the middle outward. Drag the dots to adjust it.", pick: "Click a light to pick up its color." }[tool];
-  say(live ? "This is what the light shows right now." : `${busy ? `${busy}, so your design shows when it's off. ` : ""}${how}${tool === "pick" ? "" : " It saves by itself."}`);
+  say(pickingKeys() ? "Click a key to pick it, or again to take it off. Picked keys have an outline." : live ? "This is what the light shows right now." : `${busy ? `${busy}, so your design shows when it's off. ` : ""}${how}${tool === "pick" ? "" : " It saves by itself."}`);
 }
 function setLive(on) { live = on; paint(); drawEnds(); all(); }
 

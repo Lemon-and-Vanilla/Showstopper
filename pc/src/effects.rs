@@ -4,7 +4,7 @@ use crate::lights::{self, PcLight, Shape};
 use crate::player::{rgb, Colors, Play};
 use crate::scenes::{self, Spot};
 use serde_json::{json, Map, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::OnceLock;
 use std::time::Instant;
 use sysinfo::System;
@@ -280,6 +280,16 @@ fn typed(how: &Typing, spots: &[(f32, f32)], hits: &[Hit], power: f32, px: &mut 
     }
 }
 
+/// Light the keys that are on: like a key pressed this moment, for as long as it's on
+fn stay(set: &Value, names: &[Option<String>], on: impl Fn(&str) -> bool, spots: &[(f32, f32)], power: f32, px: &mut [[u8; 3]]) {
+    let hits: Vec<Hit> = names.iter().zip(spots).filter(|(n, _)| n.as_deref().is_some_and(&on)).map(|(_, at)| Hit { at: *at, age: 0.0, n: 0 }).collect();
+    let mut set = set.clone();
+    if !hits.is_empty() {
+        set["kind"] = json!("spark");
+        typed(&Typing::of(&set).expect("it has a kind"), spots, &hits, power, px);
+    }
+}
+
 /// Windows' number for each key, and what the keyboard calls it
 fn key_name(vk: u8) -> Option<String> {
     let name = match vk {
@@ -298,6 +308,26 @@ fn key_name(vk: u8) -> Option<String> {
     Some(name.into())
 }
 
+/// Whether Windows tells when this key is pressed (Fn stays inside the keyboard)
+pub fn can_press(name: &str) -> bool {
+    (8..=0xDEu8).any(|vk| key_name(vk).as_deref() == Some(name))
+}
+
+/// Windows' number of a key that Windows itself has on or off
+fn lock_key(name: &str) -> Option<u8> {
+    match name {
+        "Caps Lock" => Some(0x14),
+        "Num Lock" => Some(0x90),
+        "Scroll Lock" => Some(0x91),
+        _ => None,
+    }
+}
+
+/// The keys picked to stay lit while they're on
+pub fn picked(v: &Value) -> Vec<&str> {
+    v["toggles"]["keys"].as_array().into_iter().flatten().filter_map(Value::as_str).collect()
+}
+
 #[cfg(windows)]
 mod sys {
     #[repr(C)]
@@ -308,6 +338,7 @@ mod sys {
     #[link(name = "user32")]
     extern "system" {
         fn GetAsyncKeyState(key: i32) -> i16;
+        fn GetKeyState(key: i32) -> i16;
         fn GetLastInputInfo(info: *mut LastInput) -> i32;
     }
     #[link(name = "kernel32")]
@@ -322,6 +353,10 @@ mod sys {
     pub fn key(vk: u8) -> (bool, bool) {
         let s = unsafe { GetAsyncKeyState(vk as i32) };
         (s < 0, s & 1 != 0)
+    }
+    /// Whether Caps Lock, Num Lock or Scroll Lock is on
+    pub fn locked(vk: u8) -> bool {
+        unsafe { GetKeyState(vk as i32) & 1 != 0 }
     }
     /// Seconds since the mouse or keyboard was used
     pub fn unused() -> u32 {
@@ -340,31 +375,45 @@ mod sys {
 #[cfg(not(windows))]
 mod sys {
     pub fn key(_: u8) -> (bool, bool) { (false, false) }
+    pub fn locked(_: u8) -> bool { false }
     pub fn unused() -> u32 { 0 }
     pub fn full_screen() -> bool { false }
 }
 
-/// The keys pressed lately. Only looked at while a typing effect is on, never written down or sent anywhere, and
-/// forgotten once their light has faded.
+/// The keys pressed lately. Only looked at while a typing effect is on (without one, only the keys picked to stay lit
+/// are), never written down or sent anywhere, and forgotten once their light has faded.
 #[derive(Default)]
 struct Keys {
     hits: VecDeque<((f32, f32), Instant, u32)>,
     down: Vec<bool>,
     n: u32,
+    /// the picked keys that are on now
+    on: HashSet<String>,
+    /// what was looked at last time: every key or not, and the ones picked
+    watched: Option<(bool, Vec<String>)>,
 }
 
 impl Keys {
-    fn look(&mut self, names: &[Option<String>], wide: usize) {
-        let first = self.down.len() != 256;
+    /// `all`: a typing effect is on. `picked`: the keys that stay lit.
+    fn look(&mut self, names: &[Option<String>], wide: usize, all: bool, picked: &[&str]) {
+        let first = self.watched.as_ref().is_none_or(|w| w.0 != all || w.1 != picked);
+        if first {
+            self.watched = Some((all, picked.iter().map(|k| k.to_string()).collect()));
+            self.on.retain(|k| picked.contains(&k.as_str()));
+        }
         self.down.resize(256, false);
         for vk in 8..=0xDEu8 {
+            let Some(name) = key_name(vk).filter(|k| all || picked.contains(&k.as_str())) else { continue };
             let (now, since) = sys::key(vk);
             let hit = (now || since) && !self.down[vk as usize] && !first; // what was typed before it was on doesn't count
             self.down[vk as usize] = now;
             if !hit {
                 continue;
             }
-            let Some(i) = key_name(vk).and_then(|k| names.iter().position(|n| n.as_deref() == Some(k.as_str()))) else { continue };
+            if picked.contains(&name.as_str()) && !self.on.remove(&name) {
+                self.on.insert(name.clone());
+            }
+            let Some(i) = names.iter().position(|n| all && n.as_deref() == Some(name.as_str())) else { continue };
             self.n = self.n.wrapping_add(1);
             self.hits.push_back((((i % wide) as f32, (i / wide) as f32), Instant::now(), self.n));
             if self.hits.len() > 200 {
@@ -531,20 +580,28 @@ impl Live {
 
     /// Light up the keys being pressed. `names`: the key at each place of the keyboard's grid.
     pub fn typing(&mut self, l: &PcLight, v: &Value, names: impl FnOnce() -> Vec<Option<String>>, px: &mut [[u8; 3]]) {
-        let (Some((_, wide)), Some(how), k) = (l.grid, Typing::of(&v["typing"]), power(v)) else { return };
+        let (Some((_, wide)), how, k, picked) = (l.grid, Typing::of(&v["typing"]), power(v), picked(v)) else { return };
         if k == 0.0 {
             return self.forget_keys(); // off: what is typed now isn't shown later
         }
-        let set = &v["typing"];
-        self.keys.look(&names(), wide);
+        let (set, names) = (&v["typing"], names());
+        self.keys.look(&names, wide, how.is_some(), &picked);
+        let spots: Vec<_> = (0..px.len()).map(|i| ((i % wide) as f32, (i / wide) as f32)).collect();
+        if let Some(how) = how {
+            self.pressed(&how, set, &spots, k, px);
+        }
+        let on = |name: &str| picked.contains(&name) && lock_key(name).map_or_else(|| self.keys.on.contains(name), sys::locked);
+        stay(&v["toggles"], &names, on, &spots, k, px);
+    }
+
+    fn pressed(&mut self, how: &Typing, set: &Value, spots: &[(f32, f32)], k: f32, px: &mut [[u8; 3]]) {
         let speed = set["speed"].as_f64().unwrap_or(1.0).clamp(0.2, 4.0) as f32;
         let long = life(how.kind);
         let now = Instant::now();
         let age = |at: Instant| now.duration_since(at).as_secs_f32() * speed;
         self.keys.hits.retain(|h| age(h.1) < long);
         let hits: Vec<Hit> = self.keys.hits.iter().map(|h| Hit { at: h.0, age: age(h.1), n: h.2 }).collect();
-        let spots: Vec<_> = (0..px.len()).map(|i| ((i % wide) as f32, (i / wide) as f32)).collect();
-        typed(&how, &spots, &hits, k, px);
+        typed(how, spots, &hits, k, px);
     }
 
     /// No typing effect is on: forget the keys
@@ -580,14 +637,18 @@ impl Live {
     }
 }
 
-/// A keyboard's typing light in every way of mixing it, over what the keyboard shows at rest, as moving pictures:
+/// A keyboard's typing light (`which`: "typing"), or its keys that stay lit ("toggles"), in every way of mixing it, over what the keyboard shows at rest, as moving pictures:
 /// {way: {"fps", "frames", "shows": the part of its keys the light can be seen on, 0 to 1}}.
 /// `idle`: its settings. `keys`: the key at each place. `desk`: the effect across all lights, with their layout.
-pub fn blends(l: &PcLight, idle: &Value, keys: &[Option<String>], desk: Option<(&Value, &Value)>, design: &[[u8; 3]]) -> Option<Value> {
+pub fn blends(which: &str, l: &PcLight, idle: &Value, keys: &[Option<String>], desk: Option<(&Value, &Value)>, design: &[[u8; 3]]) -> Option<Value> {
     const FPS: usize = 10;
     const SECS: usize = 3;
     let ((_, wide), fx) = (l.grid?, &idle["fx"]);
-    let mut set = idle["typing"].clone();
+    let (mut set, picked) = (idle[which].clone(), picked(idle));
+    let staying = which == "toggles" && !picked.is_empty();
+    if staying {
+        set["kind"] = json!("spark");
+    }
     Typing::of(&set)?;
     let whole = desk.map(|d| d.0).filter(|d| !d["kind"].is_null() && d["kind"] != "show");
     let spots_of = whole.and_then(|_| scenes::together(desk?.1)?.remove(&l.id)).filter(|s| s.len() == design.len()).unwrap_or_else(|| scenes::alone(l));
@@ -606,7 +667,7 @@ pub fn blends(l: &PcLight, idle: &Value, keys: &[Option<String>], desk: Option<(
             _ => design.to_vec(),
         })
     }).collect();
-    let real: Vec<usize> = (0..design.len()).filter(|i| keys.get(*i).is_some_and(|k| k.is_some())).collect();
+    let real: Vec<usize> = (0..design.len()).filter(|i| keys.get(*i).and_then(|k| k.as_deref()).is_some_and(|k| !staying || picked.contains(&k))).collect();
     let spots: Vec<_> = (0..design.len()).map(|i| ((i % wide) as f32, (i / wide) as f32)).collect();
     let pace = set["speed"].as_f64().unwrap_or(1.0).clamp(0.2, 4.0) as f32;
     let mut out = Map::new();
@@ -622,7 +683,11 @@ pub fn blends(l: &PcLight, idle: &Value, keys: &[Option<String>], desk: Option<(
                 (age >= 0.0).then_some(Hit { at, age, n: k as u32 % 6 })
             }).collect();
             let mut px = under.clone();
-            typed(&how, &spots, &hits, 1.0, &mut px);
+            if !staying {
+                typed(&how, &spots, &hits, 1.0, &mut px);
+            } else if f % 20 < 12 { // on, then off for a moment
+                stay(&set, keys, |k| picked.contains(&k), &spots, 1.0, &mut px);
+            }
             px.iter().map(|c| format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect()
         }).collect();
         let seen = real.iter().filter(|i| under.iter().step_by(5).any(|u| u.get(**i).is_some_and(|c| how.shows(*c)))).count();
@@ -825,17 +890,56 @@ mod tests {
         let keys = vec![Some("A".to_string()); n];
         let shows = |under: [u8; 3], color: &str| {
             let idle = json!({"typing": {"kind": "ripple", "color": color}});
-            let b = blends(l, &idle, &keys, None, &vec![under; n]).unwrap();
+            let b = blends("typing", l, &idle, &keys, None, &vec![under; n]).unwrap();
             assert!(BLENDS.iter().all(|w| b[w]["frames"].as_array().unwrap().iter().all(|f| f.as_str().unwrap().len() == n * 6)));
             BLENDS.into_iter().filter(|w| b[w]["shows"] == 1.0).collect::<Vec<_>>()
         };
         assert_eq!(shows([0; 3], "#ffffff"), ["normal", "lighten", "add", "screen", "difference"]);
         assert_eq!(shows([255; 3], "#ffffff"), ["difference", "subtract"]);
         assert_eq!(shows([255; 3], "#0000ff"), ["normal", "multiply", "darken", "difference", "subtract"]);
-        assert!(blends(l, &json!({}), &keys, None, &vec![[0; 3]; n]).is_none()); // no typing light is on
+        assert!(blends("typing", l, &json!({}), &keys, None, &vec![[0; 3]; n]).is_none()); // no typing light is on
         // half the keys dark: multiply is seen on the other half only
         let split: Vec<_> = (0..n).map(|i| if i < n / 2 { [0; 3] } else { [255; 3] }).collect();
-        assert_eq!(blends(l, &json!({"typing": {"kind": "spark", "color": "#0000ff"}}), &keys, None, &split).unwrap()["multiply"]["shows"], 0.5);
+        assert_eq!(blends("typing", l, &json!({"typing": {"kind": "spark", "color": "#0000ff"}}), &keys, None, &split).unwrap()["multiply"]["shows"], 0.5);
+    }
+
+    #[test]
+    fn a_tall_key_alone_in_its_row_flows_with_the_keys_beside_it() {
+        use crate::orgb::{Device, Zone};
+        // "+" is alone in the middle row, like on the GMMK 3
+        let zone = Zone { name: "Keyboard".into(), count: 7, min: 7, max: 7, matrix: Some((3, 4, vec![0, 1, 2, u32::MAX, u32::MAX, u32::MAX, u32::MAX, 3, 4, 5, u32::MAX, 6])), plug: None };
+        let d = Device { kind: 5, modes: vec![("Direct".into(), 0)], zones: vec![zone], leds: ["7", "8", "9", "+", "4", "5", "6"].map(String::from).to_vec(), ..Default::default() };
+        let l = &lights::lights(std::slice::from_ref(&d), &Default::default())[0];
+        let (r, g, b) = ([255, 0, 0], [0, 255, 0], [0, 0, 255]);
+        let mut px = vec![r, g, b, [9; 3], b, b, b, b, r, g, [9; 3], b];
+        lights::settle(Some(&d), l, &mut px);
+        assert_eq!(px[4..8], [r, g, b, b]);
+        assert_eq!((px[3], px[10]), (b, g));
+        let later = moved(l, "flow", TURN / 2.0, &px);
+        assert_eq!((later[7], later[3]), (g, g)); // together with the row above it
+    }
+
+    #[test]
+    fn a_picked_key_stays_lit_while_it_is_on() {
+        let names = ["Caps Lock", "A", "S"].map(|k| Some(k.to_string()));
+        let spots = [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)];
+        let lit = |set: Value, power: f32| {
+            let mut px = [[100, 0, 0]; 3];
+            stay(&set, &names, |k| k != "S", &spots, power, &mut px);
+            px
+        };
+        assert_eq!(lit(json!({"color": "#ffffff"}), 1.0), [[255; 3], [255; 3], [100, 0, 0]]);
+        assert_eq!(lit(json!({"color": "#ffffff"}), 0.5)[0], [127; 3]);
+        assert_eq!(lit(json!({"color": "#0000ff", "blend": "add"}), 1.0)[1], [100, 0, 255]);
+        assert!(can_press("Caps Lock") && can_press("W") && !can_press("Right Fn") && !can_press("Indicator LED"));
+        // its pictures: only the picked keys light up, and only they count for whether it can be seen
+        let l = &all_shapes().into_iter().find(|l| l.grid.is_some()).unwrap();
+        let n = lights::bulbs(l);
+        let keys: Vec<_> = (0..n).map(|i| Some(if i == 0 { "A".into() } else { format!("no {i}") })).collect();
+        let of = |keys_on: Value| blends("toggles", l, &json!({"toggles": {"keys": keys_on, "color": "#ffffff"}}), &keys, None, &vec![[0; 3]; n]);
+        let b = of(json!(["A"])).unwrap();
+        assert!(b["normal"]["shows"] == 1.0 && b["normal"]["frames"][0].as_str().unwrap().starts_with("ffffff000000"));
+        assert!(of(json!([])).is_none());
     }
 
     #[test]

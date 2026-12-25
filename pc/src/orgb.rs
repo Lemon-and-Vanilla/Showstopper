@@ -155,11 +155,49 @@ pub fn parse_device(index: u32, data: &[u8]) -> io::Result<Device> {
         }
         start += z.count;
     }
+    join_edges(&mut d);
     for _ in 0..c.u16()? {
         let v = c.take(4)?;
         d.colors.push([v[0], v[1], v[2]]);
     }
     Ok(d)
+}
+
+/// The GMMK 3's twenty edge lights become part of its keys' grid, as the columns at both ends: ten down the left side, then
+/// ten down the right. Its keys lie in six of the ten rows.
+pub fn join_edges(d: &mut Device) {
+    const ROWS: [usize; 6] = [0, 2, 4, 6, 7, 9]; // which of the ten lights each row of keys is beside
+    let [keys, edge] = &d.zones[..] else { return };
+    let Some((_, wide, cells)) = &keys.matrix else { return };
+    if edge.name != "Underglow" || edge.count != 20 || d.leds.len() != keys.count + 20 {
+        return;
+    }
+    let mut rows: Vec<Vec<u32>> = vec![];
+    for row in cells.chunks(*wide) {
+        let real: Vec<usize> = (0..row.len()).filter(|i| row[*i] != u32::MAX).collect();
+        match (&real[..], rows.last_mut()) {
+            // the number pad's tall keys have a row of their own: they go where the row above them has room
+            ([one], Some(above)) if above[*one] == u32::MAX => above[*one] = row[*one],
+            _ => rows.push(row.to_vec()),
+        }
+    }
+    if rows.len() != ROWS.len() {
+        return; // another layout: the edge stays a light of its own
+    }
+    let (across, count) = (wide + 2, keys.count);
+    let mut all = vec![u32::MAX; 10 * across];
+    for (row, at) in rows.iter().zip(ROWS) {
+        all[at * across + 1..][..*wide].copy_from_slice(row);
+    }
+    for i in 0..10 {
+        all[i * across] = (count + i) as u32;
+        all[(i + 1) * across - 1] = (count + 10 + i) as u32;
+        d.leds[count + i] = format!("Key: Left edge {}", i + 1);
+        d.leds[count + 10 + i] = format!("Key: Right edge {}", i + 1);
+    }
+    let total = count + 20;
+    d.zones.truncate(1);
+    d.zones[0] = Zone { count: total, min: total, max: total, matrix: Some((10, across, all)), ..d.zones[0].clone() };
 }
 
 impl Client {
@@ -347,6 +385,30 @@ mod tests {
         let l = crate::lights::lights(&[d], &Default::default());
         let seen: Vec<_> = l.iter().map(|l| (l.id.as_str(), l.name.as_str(), l.grid, l.leds)).collect();
         assert_eq!(seen, [("pc-keyboard", "GMMK3 100% ANSI", Some((2, 2)), 2), ("pc-gmmk3-100-ansi", "GMMK3 100% ANSI Underglow", None, 2)]);
+    }
+
+    #[test]
+    fn the_gmmk_3s_edge_lights_are_its_first_and_last_column() {
+        const NO: u32 = u32::MAX;
+        // seven rows of three; the third has only a tall key, that belongs beside the second
+        let cells = vec![0, 1, 2, 3, 4, NO, NO, NO, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+        let zone = |name: &str, count, matrix| Zone { name: name.into(), count, min: count, max: count, matrix, plug: None };
+        let mut d = Device { kind: TYPE_KEYBOARD, modes: vec![("Direct".into(), 0)], zones: vec![zone("Keyboard", 18, Some((7, 3, cells))), zone("Underglow", 20, None)],
+            leds: (0..38).map(|i| format!("Key: {i}")).collect(), ..Default::default() };
+        join_edges(&mut d);
+        let l = &crate::lights::lights(std::slice::from_ref(&d), &Default::default())[..];
+        assert_eq!((l.len(), l[0].grid, l[0].leds), (1, Some((10, 5)), 38));
+        let names = crate::lights::key_names(&d, &l[0]).unwrap();
+        let row = |r: usize| names[r * 5..][..5].iter().map(|n| n.as_deref().unwrap_or("")).collect::<Vec<_>>();
+        assert_eq!(row(0), ["Left edge 1", "0", "1", "2", "Right edge 1"]);
+        assert_eq!(row(1), ["Left edge 2", "", "", "", "Right edge 2"]);
+        assert_eq!(row(2), ["Left edge 3", "3", "4", "5", "Right edge 3"]);
+        assert_eq!(row(9), ["Left edge 10", "15", "16", "17", "Right edge 10"]);
+        // each color lands on its own LED
+        let px: Vec<[u8; 3]> = (0..50).map(|i| [i, 0, 0]).collect();
+        let mut out = vec![[99; 3]; 38];
+        crate::lights::place(&d, &l[0], &px, &mut out);
+        assert_eq!([out[0][0], out[5][0], out[18][0], out[27][0], out[28][0], out[37][0]], [1, 13, 0, 45, 4, 49]);
     }
 
     #[test]

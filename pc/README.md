@@ -38,7 +38,7 @@ house's `style.css`.
 
 ## What must stay true
 
-- Keys pressed are only looked at while a typing light is on, and are never saved, logged or sent (`src/effects.rs`).
+- Keys pressed are only looked at while a typing light is on (without one, only the keys picked to stay lit are), and are never saved, logged or sent (`src/effects.rs`).
 - Shortcut keys (`src/hotkeys.rs`) are none until set in Settings. Windows is asked for exactly those combinations; no other key is seen.
 - Ready-made scenes are drawn in `src/scenes.rs`, the music styles in `src/music.rs`. Heat and load come from NVIDIA's own library
   (`src/sensors.rs`), only while something shows them. The processor's heat needs a driver, so it isn't offered.
