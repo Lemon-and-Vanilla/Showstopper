@@ -165,3 +165,15 @@ My commits use the same neutral author as the rest of the repo.
   `[data-show="export"]` and `[data-bars]`: please keep those names.
 - The search bar for actions still lists them, and there they only give a message. Could `commands.ts` leave out an action whose button is hidden?
 - `docs/pc-link-fixes.diff` can be deleted, and "Do next" in `PC-AGENT-BRIEF.md` marked done: all of it is built in.
+
+## 2026-12-24: GMMK 3 (100%) and Model O Eternal are plugged in; neither can follow a show yet
+
+Read from Glorious CORE 2.1.25; nothing was sent to either device. The keyboard then went from firmware
+0006 to 0009: same light connection (FF01:0001, 264 bytes); the only new one is for power and sleep keys.
+
+- OpenRGB lists neither one. CORE has no command for live colors for either; its "rgbSync" is only a label.
+- **GMMK 3 100% (342D:E3C8):** feature report 7, 264 bytes, usage FF01:0001. Byte 1 is the command: 1 picks the profile, 7 its
+  settings (key delay and sleep timer too), 2 the effect and color, 6 each key's color in 3 parts. CORE waits 0.85 s after each part, about
+  2.5 s for all keys. Whether the keyboard keeps these without power is not known: set a color, quit CORE, unplug, plug in again.
+- **Model O Eternal (3794:A000):** the color is part of the mouse's 520-byte settings block, and another owner saw it survive
+  unplugging. So no shows, as with the old Model O.
