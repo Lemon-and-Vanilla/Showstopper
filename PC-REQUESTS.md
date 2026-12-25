@@ -178,16 +178,19 @@ Read from Glorious CORE 2.1.25; nothing was sent to either device. The keyboard 
 - **Model O Eternal (3794:A000):** the color is part of the mouse's 520-byte settings block, and another owner saw it survive
   unplugging. So no shows, as with the old Model O.
 
-### Update, 2026-12-24: the GMMK 3 went dark because of its standby timer
+### Update, 2026-12-24: the GMMK 3 goes dark when we send it colors
 
 - After the update from 0006 to 0009 the keys went dark, with only a dim flash when typing. 0009 added
   standby. CORE sends its timer in the settings message (command 7, byte 11: minutes, 255 = never).
 - With standby on (7) the lights went off almost at once. With standby off in CORE they stay on.
-  So anything that sends command 7 should send 255 in byte 11, or the owner's own setting read fresh.
+  That fits standby as the cause of the first blackout, but it does not explain the third test below.
 - First test, without choosing a profile: settings with byte 11 = 7, then red, green, blue, white.
   Windows accepted all of it, no color showed, and the keys went dark.
 - Second test, in the order CORE's code asks for (profile select 1, settings 7, effect 2), again with
-  byte 11 = 7: red showed for about half a second, then dark. So the keyboard does take the color.
+  byte 11 = 7: red showed for about half a second, then dark.
+- Third test, same order, byte 11 = 255 and the other settings read fresh from CORE: red, blue, green.
+  Dark for a few seconds, blue for about half a second (ours or CORE's saved blue, not known), then dark.
 - Switching layer or profile (FN + Alt + arrows) brings the lights back.
-- Not known: a color test with byte 11 = 255, whether colors are kept when unplugged, and how fast it
-  can change. The keyboard stays out of the PC program until then.
+- Not known: why CORE's lighting stays on and ours does not, and whether colors are kept when unplugged.
+  The keyboard stays out of the PC program. Send it nothing more unless that is explained.
+- 0009 is dated 2024-07-26 in its file name and 2024-09-27 in Glorious's changelog, so it is not new.
