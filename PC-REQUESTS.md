@@ -178,14 +178,16 @@ Read from Glorious CORE 2.1.25; nothing was sent to either device. The keyboard 
 - **Model O Eternal (3794:A000):** the color is part of the mouse's 520-byte settings block, and another owner saw it survive
   unplugging. So no shows, as with the old Model O.
 
-### Update, 2026-12-24: do not send lighting to the GMMK 3 on firmware 0009
+### Update, 2026-12-24: the GMMK 3 went dark because of its standby timer
 
-- After the update from 0006 to 0009 the keys went dark, with only a dim flash when typing.
-  They worked again later that night, before the test below.
-- A slow test then sent CORE's own single-color messages with CORE closed: settings (command 7)
-  for profile 1, layer 1, then effect (command 2) for red, green, blue and white. Windows accepted
-  all of them, but no color showed: the keys kept their rainbow, then went dark within about a minute.
-- Switching the layer or profile on the keyboard (FN + Alt + arrows) brought the lights back.
-- Likely, not proven: these messages leave the layer they address dark, whoever sends them.
-- Not known: whether it saves colors when unplugged, and how fast it can change. The keyboard
-  stays out of the PC program until this is understood.
+- After the update from 0006 to 0009 the keys went dark, with only a dim flash when typing. 0009 added
+  standby. CORE sends its timer in the settings message (command 7, byte 11: minutes, 255 = never).
+- With standby on (7) the lights went off almost at once. With standby off in CORE they stay on.
+  So anything that sends command 7 should send 255 in byte 11, or the owner's own setting read fresh.
+- First test, without choosing a profile: settings with byte 11 = 7, then red, green, blue, white.
+  Windows accepted all of it, no color showed, and the keys went dark.
+- Second test, in the order CORE's code asks for (profile select 1, settings 7, effect 2), again with
+  byte 11 = 7: red showed for about half a second, then dark. So the keyboard does take the color.
+- Switching layer or profile (FN + Alt + arrows) brings the lights back.
+- Not known: a color test with byte 11 = 255, whether colors are kept when unplugged, and how fast it
+  can change. The keyboard stays out of the PC program until then.
