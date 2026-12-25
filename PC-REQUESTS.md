@@ -23,7 +23,7 @@ The first pass only read the list. A color test followed (below).
 | SteelSeries Apex 7 | yes | 1 zone, 112 LEDs, 6 x 22 key grid | yes (OpenRGB reads its firmware as "Unsupported protocol") |
 | Glorious Model O | yes | 1 zone, 1 LED (the whole mouse is one color) | **no**, see below |
 | Graphics card (Gigabyte RTX 3070), not on the brief's list | yes | 1 zone, 1 LED | yes |
-| GMMK 3 100% (custom QMK firmware) | yes | 105 keys (8 x 23) and 20 edge lights | yes (2026-12-25; with Glorious's firmware: no) |
+| GMMK 3 100% (custom QMK firmware) | yes | 105 keys (8 x 23) and 20 edge lights; Showstopper joins them into one 10 x 25 grid | yes (2026-12-25; with Glorious's firmware: no) |
 | Nollie 8 | no | | not arrived |
 | Govee monitor backlight | no | | expected: Govee's LAN API, not tried yet |
 
