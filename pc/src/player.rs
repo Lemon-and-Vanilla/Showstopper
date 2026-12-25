@@ -274,6 +274,15 @@ pub fn idle_color(idle: &Value, id: &str) -> [u8; 3] {
     c.map(|x| (x as f64 * k).round() as u8)
 }
 
+/// Its colors made stronger or paler, by the owner's percentage for the light (100: as they are, 0: white). The
+/// strongest part of a color stays, so it doesn't get darker or brighter.
+pub fn saturate(v: &Value, px: &mut [[u8; 3]]) {
+    let k = v["saturation"].as_f64().unwrap_or(100.0).clamp(0.0, 200.0) / 100.0;
+    if k != 1.0 {
+        px.iter_mut().for_each(|c| *c = c.map(|x| { let top = c[0].max(c[1]).max(c[2]) as f64; (top - (top - x as f64) * k).round() as u8 }));
+    }
+}
+
 /// A light's colors at rest: the owner's design for it, or its one color
 pub fn still_colors(idle: &Value, l: &PcLight) -> Vec<[u8; 3]> {
     let (v, n) = (&idle[&l.id], lights::bulbs(l));
@@ -345,6 +354,7 @@ impl App {
             }
             None => live.forget_keys(),
         }
+        out.iter_mut().for_each(|(id, px)| saturate(&idle[id], px)); // before the fade: what it comes from had it already
         if let Some((before, since, secs)) = &st.fade {
             let k = since.elapsed().as_secs_f32() / secs.max(0.01);
             for (id, px) in out.iter_mut() {
@@ -626,6 +636,10 @@ mod tests {
     #[test]
     fn idle_color_follows_the_pick() {
         assert_eq!(idle_color(&json!({"a": {"color": "#ff0000", "brightness": 50}}), "a"), [128, 0, 0]);
+        let with = |v: Value| { let mut px = [[200, 150, 100], [90; 3], [0; 3]]; saturate(&v, &mut px); px };
+        assert_eq!(with(json!({})), [[200, 150, 100], [90; 3], [0; 3]]);
+        assert_eq!(with(json!({"saturation": 150})), [[200, 125, 50], [90; 3], [0; 3]]);
+        assert_eq!((with(json!({"saturation": 200}))[0], with(json!({"saturation": 0}))[0]), ([200, 100, 0], [200; 3]));
         assert_eq!(idle_color(&json!({"a": {"on": false}}), "a"), [0; 3]);
         let l = PcLight { id: "a".into(), name: "a".into(), device: 0, zone: 0, grid: None, leds: 4, header: true };
         let mut v = json!({"a": {"color": "#ff0000", "brightness": 50, "painted": true, "px": ["#ffffff", "#0000ff"]}});

@@ -31,6 +31,8 @@ Try the screens without touching a real light (pretend keyboard, fan and backlig
 
     cargo run --release --example pretend -- <an empty folder> 8390
 
+Add `gmmk3` at the end for a GMMK 3 keyboard instead.
+
 The pages in `ui/` share `lights.js` (drawings of the devices, moving previews, controls) and `pc.css`, on top of the
 house's `style.css`.
 

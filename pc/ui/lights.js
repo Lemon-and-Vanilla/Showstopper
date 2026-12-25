@@ -115,6 +115,9 @@ const KEYS = {};
   row(4.5, 0, ["Left Shift", 2.25], ..."ZXCVBNM,./", ["Right Shift", 2.75], 1.25, "Up Arrow", 1.25, "Number Pad 1", "Number Pad 2", "Number Pad 3", ["Number Pad Enter", 1, 2]);
   row(5.5, 0, ["Left Control", 1.25], ["Left Windows", 1.25], ["Left Alt", 1.25], ["Space", 6.25], ["Right Alt", 1.25], ["Right Windows", 1.25], ["Right Fn", 1.25], ["Right Control", 1.25], .25, "Left Arrow", "Down Arrow", "Right Arrow", .25, ["Number Pad 0", 2], "Number Pad .");
 }
+/** The GMMK 3 100% (it has a light under its logo): the same but for these, and its F keys sit a little closer */
+const GMMK3 = { ...Object.fromEntries(Object.entries(KEYS).map(([k, [x, y, ...size]]) => [k, [x, y && y - .25, ...size]])) };
+[GMMK3["Right Fn"], GMMK3.Menu] = [GMMK3["Right Windows"], GMMK3["Right Fn"]];
 const SHORT = { Escape: "Esc", "Print Screen": "PrtSc", "Scroll Lock": "ScrLk", "Pause/Break": "Pause", Backspace: "Back", Insert: "Ins", "Page Up": "PgUp", "Page Down": "PgDn", Delete: "Del", "Num Lock": "Num", "Caps Lock": "Caps", "Left Shift": "Shift", "Right Shift": "Shift", "Left Control": "Ctrl", "Right Control": "Ctrl", "Left Windows": "Win", "Right Windows": "Win", "Left Alt": "Alt", "Right Alt": "Alt", "Right Fn": "Fn", "Up Arrow": "↑", "Down Arrow": "↓", "Left Arrow": "←", "Right Arrow": "→", "\\ (ANSI)": "\\", Space: "" };
 
 /** A point on the edge of a monitor `W` by `H`, `d` of the way round, clockwise from the bottom left */
@@ -128,6 +131,7 @@ function edge(d, W, H) {
 const boxPath = (x, y, w, h, r) => `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}z`;
 const circlePath = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
 const BODY = { fill: "#15191d", stroke: "#2a3038" }, DEEP = { fill: "#0b0d10", stroke: "#3a4148" };
+const CAP = "#14171b";
 const drawings = new Map();
 /** How a device looks from the front: the picture's box, what is behind its lights, and each light
  *  ({i, name, text, size, x, y, d} with `line`: its width, when it's a stretch of a strip) */
@@ -137,15 +141,26 @@ function drawingOf(l) {
   const back = [], bits = [];
   let box;
   if (l.shape === "grid") {
-    const [rows, cols] = l.grid, U = 40, known = l.keys?.some((k) => KEYS[k]), [w, h] = known ? [22.5, 6.5] : [cols, rows];
-    box = [-20, -20, w * U + 40, h * U + 40];
-    back.push({ d: boxPath(-12, -12, w * U + 24, h * U + 24, 12), ...BODY });
+    const LOGO = "Indicator LED", gmmk = l.keys?.includes(LOGO), at = gmmk ? GMMK3 : KEYS;
+    const [rows, cols] = l.grid, U = 40, known = l.keys?.some((k) => KEYS[k]), [w, h] = known ? [22.5, gmmk ? 6.25 : 6.5] : [cols, rows];
+    const [mx, my] = gmmk ? [18, 26] : [12, 12]; // how far the case goes past its keys
+    box = [-mx - 8, -my - 8, w * U + 2 * mx + 16, h * U + 2 * my + 16];
+    back.push({ d: boxPath(-mx, -my, w * U + 2 * mx, h * U + 2 * my, 12), ...BODY });
+    const badge = { x: 20.15 * U, y: -my + 6, w: 38, h: 58 }, knob = { x: 22 * U - 4, y: 9, r: 20 };
+    if (gmmk) back.push({ d: boxPath(badge.x, badge.y, badge.w, badge.h, 4), ...DEEP }, { d: circlePath(knob.x, knob.y, knob.r), ...DEEP }, { d: circlePath(knob.x, knob.y, knob.r - 5), ...BODY });
     l.px.forEach((_, i) => {
       const name = l.keys ? l.keys[i] : `Light ${i + 1}`;
       if (!name) return;
-      const [x, y, kw, kh] = KEYS[name] || [i % cols, Math.floor(i / cols) + (i >= cols && known ? .5 : 0), 1, 1];
+      if (gmmk && name === LOGO) { // a small bar low on the badge
+        const w = badge.w - 14, x = badge.x + 7, y = badge.y + badge.h - 18;
+        return bits.push({ i, name: "Light under the logo", text: "", size: 10, x: x + w / 2, y: y + 5, d: boxPath(x, y, w, 10, 5) });
+      }
+      const [x, y, kw, kh] = at[name] || [i % cols, Math.floor(i / cols) + (i >= cols && known ? .5 : 0), 1, 1];
       const text = SHORT[name] ?? name.replace("Number Pad ", "").replace("Light ", "");
-      bits.push({ i, name, text, size: text.length > 3 ? 10 : 14, x: (x + kw / 2) * U, y: (y + kh / 2) * U, d: boxPath(x * U + 2, y * U + 2, kw * U - 4, kh * U - 4, 5) });
+      const key = { i, name, text, size: text.length > 3 ? 10 : 14, x: (x + kw / 2) * U, y: (y + kh / 2) * U, d: boxPath(x * U + 2, y * U + 2, kw * U - 4, kh * U - 4, 5) };
+      // dark caps with a rim that glows, most of it at the front
+      if (gmmk) Object.assign(key, { cap: boxPath(x * U + 5, y * U + 3, kw * U - 10, kh * U - 14, 4), textY: y * U + 3 + (kh * U - 14) / 2, size: text.length > 3 ? 9 : text.length > 2 ? 11 : 13 });
+      bits.push(key);
     });
   } else if (l.shape === "loop") {
     const W = 800, H = 450, gap = .006;
@@ -234,6 +249,7 @@ function drawDevice(pen, l, colorOf, [x, y, w, h], bare, soft) {
       pen.globalAlpha = 1;
     }
     if (b.line) { pen.lineWidth = b.line; pen.stroke(p); } else pen.fill(p);
+    if (b.cap && k > .3) { pen.fillStyle = CAP; pen.fill(pathOf(b.cap)); } // (too small to tell apart in a small picture)
   }
   things(true);
   pen.restore();

@@ -142,6 +142,11 @@ pub fn parse_device(index: u32, data: &[u8]) -> io::Result<Device> {
         d.leds.push(c.text()?);
         c.u32()?;
     }
+    // QMK's Fn key has its layer's number for a name: the second "4"
+    let fours: Vec<usize> = (0..d.leds.len()).filter(|i| d.kind == TYPE_KEYBOARD && d.leds[*i] == "Key: 4").collect();
+    if let [_, second] = fours[..] {
+        d.leds[second] = "Key: Right Fn".into();
+    }
     // the lights around a keyboard's edge come as a mostly empty grid too, but are no keys: a plain row of lights
     let mut start = 0;
     for z in d.zones.iter_mut().filter(|_| d.kind == TYPE_KEYBOARD) {
@@ -332,12 +337,14 @@ mod tests {
             b.extend(words(&cells));
         }
         b.extend([4, 0]);
-        for led in ["Key: Q", "Key: W", "Underglow: 104", "Underglow: 105"] {
+        for led in ["Key: 4", "Key: 4", "Underglow: 104", "Underglow: 105"] {
             b.extend(text(led));
             b.extend([0; 4]);
         }
         b.extend([0, 0]);
-        let l = crate::lights::lights(&[parse_device(0, &b).unwrap()], &Default::default());
+        let d = parse_device(0, &b).unwrap();
+        assert_eq!(d.leds[..2], ["Key: 4", "Key: Right Fn"]);
+        let l = crate::lights::lights(&[d], &Default::default());
         let seen: Vec<_> = l.iter().map(|l| (l.id.as_str(), l.name.as_str(), l.grid, l.leds)).collect();
         assert_eq!(seen, [("pc-keyboard", "GMMK3 100% ANSI", Some((2, 2)), 2), ("pc-gmmk3-100-ansi", "GMMK3 100% ANSI Underglow", None, 2)]);
     }

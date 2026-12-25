@@ -89,7 +89,8 @@ pub fn place_new(store: &mut Store, lights: &[PcLight]) -> bool {
 fn state_of(store: &Store, id: &str, online: bool) -> Value {
     let v = &store.data["idle"][id];
     let color = v["color"].as_str().and_then(rgb).unwrap_or([255, 140, 50]);
-    json!({"on": v["on"] != false, "brightness": v["brightness"].as_u64().unwrap_or(60), "color": color, "online": online})
+    json!({"on": v["on"] != false, "brightness": v["brightness"].as_u64().unwrap_or(60), "color": color, "online": online,
+           "saturation": v["saturation"].as_u64().unwrap_or(100)})
 }
 
 /// A warm or cool white, roughly, for the screens' white slider
@@ -118,6 +119,9 @@ fn control(store: &mut Store, id: &str, cmd: &Value) {
         if b > 0.0 && !cmd["on"].is_boolean() {
             v["on"] = json!(true); // the screens show a dimmed light as on
         }
+    }
+    if let Some(s) = cmd["saturation"].as_f64() {
+        v["saturation"] = json!(s.clamp(0.0, 200.0).round() as u64);
     }
     let color = cmd["color"].as_array().map(|c| [0, 1, 2].map(|i| c.get(i).and_then(Value::as_u64).unwrap_or(0).min(255) as u8));
     if let Some([r, g, b]) = color.or_else(|| cmd["kelvin"].as_f64().map(kelvin_rgb)) {

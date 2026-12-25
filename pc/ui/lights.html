@@ -361,7 +361,16 @@ function screenParts(its, l) {
   ];
 }
 let dial, white;
-function panel() {
+function panel() { fillPanel(); showSaturation(); }
+/** How strong the colors of what's picked are; it stays put while it's dragged */
+function showSaturation() {
+  const box = $("#saturation"), its = chosen().map((i) => states[i]).filter(Boolean), now = JSON.stringify([chosen(), its.map((s) => s.saturation)]);
+  if (!box || box.dataset.now === now || inUse()) return;
+  box.dataset.now = now;
+  const first = its[0]?.saturation ?? 100, same = its.every((s) => s.saturation === first), go = (v) => set(chosen(), { saturation: v });
+  keepFocus(box, () => box.replaceChildren(...(its.length ? [section("", slider("saturation", "Saturation", [0, 200, 5], first, (v) => !same && v === first ? "Mixed" : v === 100 ? "Normal" : `${v}%`, go, go))] : [])));
+}
+function fillPanel() {
   const box = $("#panel"), l = lights.find((x) => x.id === picked), ids = chosen(), c = ids.length ? colorOf(ids) : null, mode = settings.mode || "off";
   if (!lights.length) { panelOf = undefined; return box.replaceChildren(section("", html("p", { className: "note", textContent: "Colors show up here once there's a light." }))); }
   const title = () => html("div", { className: "insp-h" }, html("h2", { className: "insp-title", textContent: l ? l.name : "Everything" }));
@@ -369,7 +378,7 @@ function panel() {
     const now = JSON.stringify([mode, picked, lights.map((x) => [x.id, x.music, x.colors, x.palette, x.hear, x.gain, x.glow, x.pace, x.with_screen, x.with_music, x.calm, x.vivid, x.ember, x.reach]), palettes, settings.music_apps, settings.screen, screens]);
     if (panelOf === now || inUse() || $(".area:active")) return;
     panelOf = now;
-    keepFocus(box, () => box.replaceChildren(title(), ...(mode === "screen" ? screenParts(lights.filter((x) => ids.includes(x.id)), l) : [...(l ? [joins([l], "with_music", "Follows the music")] : []), ...(l && !l.with_music ? [] : musicParts(lights.filter((x) => ids.includes(x.id))))])));
+    keepFocus(box, () => box.replaceChildren(title(), ...(mode === "screen" ? screenParts(lights.filter((x) => ids.includes(x.id)), l) : [...(l ? [joins([l], "with_music", "Follows the music")] : []), ...(l && !l.with_music ? [] : musicParts(lights.filter((x) => ids.includes(x.id))))]), html("div", { id: "saturation" })));
     if (mode === "screen" && !screens.length) api("pc/screens").then((s) => { screens = s; panel(); }, () => {});
     drawMoving();
     return;
@@ -379,7 +388,7 @@ function panel() {
     dial = field();
     white = html("input", { type: "range", className: "kelvin", min: 2700, max: 6500, step: 100, value: 4000, ariaLabel: "White, warm to cool", oninput: () => set(chosen(), { kelvin: +white.value }) });
     box.replaceChildren(title(),
-      section("", dial, html("div", { id: "ready" })), section("", html("label", { className: "fld" }, html("span", { className: "kv" }, html("span", { textContent: "Warm white" }), html("span", { textContent: "Cool white" })), white)),
+      section("", dial, html("div", { id: "ready" })), section("", html("label", { className: "fld" }, html("span", { className: "kv" }, html("span", { textContent: "Warm white" }), html("span", { textContent: "Cool white" })), white)), html("div", { id: "saturation" }),
       html("div", { id: "more" }));
   }
   dial.show(c);

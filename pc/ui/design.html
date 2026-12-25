@@ -87,9 +87,9 @@ function drawBoard() {
   bits.forEach((b, k) => {
     const shape = el("path", { d: b.d, class: b.line ? "bit line" : "bit", "data-i": b.i, "data-key": `light ${b.i}`, tabindex: k ? -1 : 0, role: "button", "aria-label": b.name }, el("title", {}, b.name));
     if (b.line) shape.setAttribute("stroke-width", b.line);
-    const label = el("text", { x: b.x, y: b.y, "font-size": b.size }, b.text);
+    const label = el("text", { x: b.x, y: b.textY ?? b.y, "font-size": b.size }, b.text);
     shapes.push({ ...b, shape, label });
-    board.append(shape, label);
+    board.append(shape, ...(b.cap ? [el("path", { d: b.cap, fill: CAP, "pointer-events": "none" })] : []), label);
   });
   board.append(...behind(true));
   if (l.shape === "loop") board.append(el("text", { x: 400, y: 225, "font-size": 18, fill: "#8b949c" }, "Your monitor, seen from the front"));
@@ -107,7 +107,7 @@ function paint() {
     s.shown = c;
     const [r, g, b] = rgbOf(c), dark = r + g + b < 40;
     s.shape.style[s.line ? "stroke" : "fill"] = dark ? "#20262b" : c;
-    s.label.setAttribute("fill", dark ? "#8b949c" : r * .3 + g * .59 + b * .11 > 120 ? "#0b0d10" : "#fff");
+    s.label.setAttribute("fill", dark ? "#8b949c" : s.cap ? blend(c, "#ffffff", .5) : r * .3 + g * .59 + b * .11 > 120 ? "#0b0d10" : "#fff");
   }
 }
 

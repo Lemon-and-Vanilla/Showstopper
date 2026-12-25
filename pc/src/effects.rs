@@ -288,7 +288,7 @@ fn key_name(vk: u8) -> Option<String> {
         0x70..=0x7B => return Some(format!("F{}", vk - 0x6F)),
         0x08 => "Backspace", 0x09 => "Tab", 0x0D => "Enter", 0x13 => "Pause/Break", 0x14 => "Caps Lock", 0x1B => "Escape", 0x20 => "Space",
         0x21 => "Page Up", 0x22 => "Page Down", 0x23 => "End", 0x24 => "Home", 0x25 => "Left Arrow", 0x26 => "Up Arrow", 0x27 => "Right Arrow",
-        0x28 => "Down Arrow", 0x2C => "Print Screen", 0x2D => "Insert", 0x2E => "Delete", 0x5B => "Left Windows", 0x5C => "Right Windows",
+        0x28 => "Down Arrow", 0x2C => "Print Screen", 0x2D => "Insert", 0x2E => "Delete", 0x5B => "Left Windows", 0x5C => "Right Windows", 0x5D => "Menu",
         0x6A => "Number Pad *", 0x6B => "Number Pad +", 0x6D => "Number Pad -", 0x6E => "Number Pad .", 0x6F => "Number Pad /",
         0x90 => "Num Lock", 0x91 => "Scroll Lock", 0xA0 => "Left Shift", 0xA1 => "Right Shift", 0xA2 => "Left Control", 0xA3 => "Right Control",
         0xA4 => "Left Alt", 0xA5 => "Right Alt", 0xBA => ";", 0xBB => "=", 0xBC => ",", 0xBD => "-", 0xBE => ".", 0xBF => "/", 0xC0 => "`",
@@ -841,7 +841,7 @@ mod tests {
     #[test]
     fn every_key_on_a_full_keyboard_can_be_found() {
         let names: Vec<_> = (0..=255u8).filter_map(key_name).collect();
-        assert_eq!(names.len(), 104 - 2); // Fn tells Windows nothing, and the number pad's Enter counts as the other one
+        assert_eq!(names.len(), 105 - 2); // Fn tells Windows nothing, and the number pad's Enter counts as the other one
         for k in ["Q", "7", "F12", "Number Pad 0", "\\ (ANSI)", "Left Shift", "Up Arrow", "`"] {
             assert!(names.iter().any(|n| n == k), "{k}");
         }

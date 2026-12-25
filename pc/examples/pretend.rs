@@ -21,11 +21,16 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let dir = args.next().expect("the folder to keep its data in");
     let port = args.next().and_then(|p| p.parse().ok()).unwrap_or(8390);
+    let gmmk3 = args.next().as_deref() == Some("gmmk3"); // the keyboard to pretend
     let mut store = Store::open(dir.into()).expect("can't use that folder");
     desk::begin(&mut store);
     let app = Arc::new(App { store: Mutex::new(store), state: Default::default(), show_window: Default::default(), menu: Default::default() });
 
-    let names: Vec<&str> = KEYS.iter().flatten().copied().collect();
+    let mut names: Vec<&str> = KEYS.iter().flatten().copied().collect();
+    if gmmk3 {
+        names.iter_mut().for_each(|k| *k = match *k { "Right Windows" => "Right Fn", "Right Fn" => "Menu", k => k });
+        names[19] = "Indicator LED";
+    }
     let mut led = 0;
     let cells = names.iter().map(|k| if k.is_empty() { u32::MAX } else { led += 1; led - 1 }).collect();
     let keyboard = Device {
@@ -35,7 +40,11 @@ fn main() {
     };
     let plug = |n: u8| Zone { name: format!("JRAINBOW{n}"), count: 0, min: 0, max: 240, matrix: None, plug: None };
     let board = Device { index: 1, name: "Pretend board".into(), modes: vec![("Direct".into(), 0)], zones: vec![plug(1), plug(2)], ..Default::default() };
-    let devices = vec![keyboard, board];
+    let mut devices = vec![keyboard, board];
+    if gmmk3 {
+        let sides = Zone { name: "Underglow".into(), count: 20, min: 20, max: 20, ..plug(3) };
+        devices.push(Device { index: 2, name: "Pretend edge lights".into(), kind: 4, modes: vec![("Direct".into(), 0)], zones: vec![sides], ..Default::default() });
+    }
     {
         let mut store = lock(&app.store);
         if store.data["settings"]["zones"].is_null() {
