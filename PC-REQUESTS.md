@@ -206,14 +206,18 @@ Read from Glorious CORE 2.1.25; nothing was sent to either device. The keyboard 
   reads. The keyboard becomes 504B:320F and must be added by hand in OpenRGB's QMK settings. OpenRGB then offers "Direct"
   without automatic saving, which is what `orgb.rs` asks for, so no code change is expected. Not tried.
 - That ANSI file is from 2025-03-30. The fix of 2026-10-27 for dropped VIA messages rebuilt only the ISO file.
+- The key layout may come out scrambled in OpenRGB (said by an ANSI owner about another QMK build). OpenRGB runs as a service
+  here, so adding the keyboard may need admin rights.
 - Reports: one ANSI owner describes using OpenRGB, others run QMK on the ANSI model; two ISO/65% owners flashed fine but
   neither VIA nor OpenRGB saw the keyboard.
 - **No proven way back to Glorious's firmware:**
-  - Glorious has "go back" pages with files for the GMMK PRO and Numpad. None was found for the GMMK 3.
+  - Glorious has "go back" pages with files for the GMMK PRO and Numpad. None was found for the GMMK 3
+    (searched their site map, GMMK 3 guide pages and help center; their file store can't be listed).
   - CORE's updater package for 0009 exists, but CORE expects this keyboard's update mode at 2442:B051. The chip's own flashing mode
     is 342D:DFA0, so the updater may not find a keyboard that runs QMK. Not tested.
   - Backing up first is risky: if the chip is read-protected, the usual tool (wb32-dfu-updater) changes the protection by
     itself after a countdown, which may erase the firmware. Whether this keyboard is protected is not known.
-- A bad flash should be repairable with QMK (the chip's flashing mode, hold Esc while plugging in); the open question is only
-  getting Glorious's own firmware back.
+- A bad flash: holding Esc while plugging in is part of the QMK firmware, so it won't rescue one that doesn't start. The fallback
+  is a reset button on the circuit board; not confirmed for the 100% ANSI. How to enter flashing mode from Glorious's firmware is
+  not confirmed either.
 - Recommendation: wait until Glorious supplies the original GMMK 3 100% ANSI wired .bin and steps. Then the owner flashes.
