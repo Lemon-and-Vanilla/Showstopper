@@ -1,7 +1,7 @@
 //! Shortcut keys that work in any program. Windows is asked for exactly these combinations and tells us when one is
 //! pressed; no other key is looked at.
 use crate::looks;
-use crate::player::{lock, App};
+use crate::player::{lock, mode_of, App};
 use crate::web;
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
@@ -94,10 +94,9 @@ pub fn pause() {
 
 /// Do what a shortcut says
 pub fn act(app: &App, does: &str) {
-    let mode = |app: &App| lock(&app.store).data["settings"]["mode"].as_str().unwrap_or("off").to_string();
     let ids: Vec<String> = lock(&app.state).lights.iter().map(|l| l.id.clone()).collect();
     match does {
-        "screen" | "music" => web::set_mode(app, if mode(app) == does { "off" } else { does }),
+        "screen" | "music" => web::set_mode(app, if web::mode_now(app) == does { "off" } else { does }),
         "next" | "back" => {
             let (all, last) = {
                 let store = lock(&app.store);
@@ -127,13 +126,14 @@ pub fn act(app: &App, does: &str) {
             let _ = store.save();
         }
         "brighter" | "dimmer" => {
-            let usual = if mode(app) == "screen" { 100.0 } else { 60.0 }; // Immersive is at full strength until a light is set
             let mut store = lock(&app.store);
             for id in ids {
                 let v = &store.data["idle"][&id];
                 if v["on"] == false {
                     continue;
                 }
+                // Immersive is at full strength until a light is set
+                let usual = if mode_of(&store.data["idle"], &store.data["settings"]["mode"], &id) == "screen" { 100.0 } else { 60.0 };
                 let now = v["brightness"].as_f64().unwrap_or(usual);
                 let to = if does == "brighter" { now + 10.0 } else { now - 10.0 }.clamp(5.0, 100.0).round();
                 change(&mut store, &id, "brightness", json!(to as u64));

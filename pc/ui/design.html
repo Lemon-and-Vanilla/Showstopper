@@ -44,7 +44,7 @@ let told = 0;
 const fail = (e) => { say(e.message); told = performance.now() + 7000; }; // it stays a while before the hint comes back
 const COOL_TO_HOT = ["#0048ff", "#00ff48", "#ffd000", "#ff0000"];
 let gpu = null, effectShelf = null, shelfFor = "";
-let lights = [], mode = "off", desk = null, id = null, live = false, frame = {}, undo = [], redo = [], effects = [], shelf = { palettes: [], designs: [], looks: [] };
+let lights = [], desk = null, id = null, live = false, frame = {}, undo = [], redo = [], effects = [], shelf = { palettes: [], designs: [], looks: [] };
 let tool = "brush", size = "one", mirror = false, brush = "#ff0000", part = "Everything", tab = "colors", span = "one", keyShelf = "press";
 let grad = { colors: [...PALETTES[1][1]], sharp: false, repeat: "once" }, ends = null, last = "";
 const light = () => lights.find((l) => l.id === id);
@@ -583,7 +583,7 @@ function fillPanel() {
 }
 function hint() {
   if (performance.now() < told) return;
-  const busy = { screen: "Immersive is on", music: "Music lights are on" }[mode], how = { brush: "Pick a color, then click or drag over the lights.", line: "Drag from one point to another: the gradient runs between them. Drag the dots to adjust it.", circle: "Drag from the middle outward. Drag the dots to adjust it.", pick: "Click a light to pick up its color." }[tool];
+  const busy = { screen: "Immersive is on", music: "Music lights are on" }[light()?.mode], how = { brush: "Pick a color, then click or drag over the lights.", line: "Drag from one point to another: the gradient runs between them. Drag the dots to adjust it.", circle: "Drag from the middle outward. Drag the dots to adjust it.", pick: "Click a light to pick up its color." }[tool];
   say(pickingKeys() ? "Click a key to pick it, or again to take it off. Picked keys have an outline." : live ? "This is what the light shows right now." : `${busy ? `${busy}, so your design shows when it's off. ` : ""}${how}${tool === "pick" ? "" : " It saves by itself."}`);
 }
 function setLive(on) { live = on; paint(); drawEnds(); all(); }
@@ -594,7 +594,7 @@ function take(s, news) {
   if (now === last) return; // nothing new: the page stays as it is
   last = now;
   const before = light(), was = before && `${before.id} ${before.shape} ${before.px.length}`;
-  ({ lights, mode, desk_fx: desk, gpu } = s);
+  ({ lights, desk_fx: desk, gpu } = s);
   id = (lights.find((l) => l.id === asked) || lights[0])?.id ?? null;
   const l = light();
   if (l && `${l.id} ${l.shape} ${l.px.length}` === was) {

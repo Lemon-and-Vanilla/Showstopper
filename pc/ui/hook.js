@@ -10,7 +10,6 @@
   const MOVED = { "/setup": "/lights", "/pc": "/lights", "/devices": "/design", "/find": "/settings" };
   if (local && MOVED[location.pathname]) return location.replace(MOVED[location.pathname] + location.hash);
 
-  // ask before a show takes over from immersive mode or music lights
   if (local) {
     const plain = window.fetch.bind(window);
     window.fetch = async (path, options) => {
@@ -18,13 +17,6 @@
       if (path === "/api/find-lights") {
         location.href = "/settings";
         return new Promise(() => {});
-      }
-      if (path === "/api/player/play" && options?.body && JSON.parse(options.body).output) {
-        const s = await (await plain("/api/pc/settings")).json();
-        const what = { screen: "immersive mode", music: "music lights" }[s.mode];
-        if (what && !confirm(`This will turn off ${what}.`)) {
-          return new Response(JSON.stringify({ error: "Not started." }), { status: 409 });
-        }
       }
       const answer = await plain(path, options);
       if (path === "/api/live") asked = true;
@@ -136,8 +128,8 @@
     if (mine !== turn) return; // another right-click came after it
     if (!got) return openMenu(x, y, [...items, items.length && { line: true }, refresh]);
     const [d, states, s] = got, light = lightItems(id, d, states);
-    const mode = (key, text) => ({ text, on: s.mode === key, go: () => { if (key === "off" || !s.playing || confirm("This will stop the show.")) return ask("pc/settings", { mode: key }); } });
-    openMenu(x, y, [...items, items.length && { line: true }, ...light, ...(id || items.length ? [] : [{ line: true }, { title: "Mode" }, mode("off", "Your colors"), mode("screen", "Immersive"), mode("music", "Music"), { line: true }, refresh])]);
+    const l = d.lights.find((x) => x.id === id), mode = (key, text) => ({ text, on: (l || s).mode === key, go: () => { if (key === "off" || !s.playing || confirm("This will stop the show.")) return l ? ask("pc/devices", { id, mode: key }) : ask("pc/settings", { mode: key }); } });
+    openMenu(x, y, [...items, items.length && { line: true }, ...light, ...(l || !(id || items.length) ? [{ line: true }, { title: "Mode" }, mode("off", "Your colors"), mode("screen", "Immersive"), mode("music", "Music")] : []), ...(id || items.length ? [] : [{ line: true }, refresh])]);
   }
   window.pcMenu = showMenu;
   addEventListener("contextmenu", (e) => {

@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 
 /// How a light is wired, how fast it can be sent to, and how it mixes and follows a screen: true whatever look is on, so
 /// looks leave them alone
-const WIRING: [&str; 13] = ["toggles", "turn", "flip", "fps", "tint", "saturation", "with_screen", "with_music", "vivid", "calm", "ember", "reach", "after"];
+const WIRING: [&str; 11] = ["toggles", "turn", "flip", "fps", "tint", "saturation", "vivid", "calm", "ember", "reach", "after"];
 const MOST: usize = 200;
 
 pub fn is_color(c: &Value) -> bool {
@@ -113,25 +113,18 @@ fn wear(store: &mut Store, id: &str) -> Option<String> {
 
 /// Put a saved look on; the lights take `secs` to change to it
 pub fn use_look(app: &App, id: &str, secs: f32) -> bool {
-    let (mode, was) = {
-        let mut store = lock(&app.store);
-        let was = store.data["settings"]["mode"].as_str().unwrap_or("off").to_string();
-        let mode = wear(&mut store, id);
-        if mode.is_some() {
-            store.data["worn"] = json!(id);
-        }
-        if mode.as_ref() == Some(&was) {
-            let _ = store.save(); // what listens or looks at the screen just goes on
-        }
-        (mode, was)
-    };
-    let Some(mode) = mode else { return false };
     {
-        let mut st = lock(&app.state);
-        st.fade = Some((st.now.clone(), std::time::Instant::now(), secs));
+        let mut store = lock(&app.store);
+        let Some(mode) = wear(&mut store, id) else { return false };
+        store.data["worn"] = json!(id);
+        store.data["settings"]["mode"] = json!(mode); // for the lights the look gives none of their own
+        let _ = store.save();
     }
-    if mode != was {
-        web::set_mode(app, &mode); // keeps it all on disk too
+    let moves = web::mode_now(app) != "off";
+    let mut st = lock(&app.state);
+    st.fade = Some((st.now.clone(), std::time::Instant::now(), secs));
+    if moves {
+        st.local = None;
     }
     true
 }

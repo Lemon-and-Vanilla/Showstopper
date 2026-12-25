@@ -183,6 +183,7 @@ fn door(app: &App) -> Value {
 }
 
 fn settings(app: &App) -> Value {
+    let mode = web::mode_now(app);
     let (s, server) = {
         let store = lock(&app.store);
         (store.data["settings"].clone(), server(&store))
@@ -193,7 +194,7 @@ fn settings(app: &App) -> Value {
     let headers: Vec<Value> = lights::headers(&st.devices, &counts).into_iter().map(|h| json!({"id": h.id, "name": h.name, "leds": h.leds, "max": h.max.min(120)})).collect();
     json!({
         "screen": {"monitor": s["screen"]["monitor"].as_str().unwrap_or(""), "bars": s["screen"]["bars"] != false, "part": crate::follow::part_of(&s["screen"]["part"]).unwrap_or([0.0, 0.0, 1.0, 1.0])},
-        "mode": s["mode"].as_str().unwrap_or("off"), "server": server.unwrap_or_default(), "server_online": st.server_online,
+        "mode": mode, "server": server.unwrap_or_default(), "server_online": st.server_online,
         "music_apps": s["music_apps"].as_array().filter(|a| !a.is_empty()).cloned().unwrap_or_else(|| vec![json!(crate::music::DEFAULT_APPS[0])]),
         "mouse": st.devices.iter().find(|d| d.saving_mouse()).map(|d| d.name.clone()), "openrgb": st.connected, "lights": lights, "headers": headers, "away": s["away"].as_f64().unwrap_or(0.0), "house_show": st.house.is_some(), "playing": st.local.as_ref().is_some_and(|p| p.output),
     })
@@ -363,11 +364,11 @@ fn devices(app: &App) -> Value {
                "brightness": v["brightness"].as_f64().unwrap_or(60.0), "turn": v["turn"].as_u64().unwrap_or(0), "flip": v["flip"] == true,
                "music": v["music"].as_str().unwrap_or(crate::music::usual_look(l)), "fx": v["fx"], "typing": v["typing"], "toggles": v["toggles"], "palette": v["palette"],
                "colors": match effects::Tone::of(v) { effects::Tone::Own => "own", effects::Tone::Rainbow => "rainbow", effects::Tone::Palette(_) => "palette" },
-               "hear": v["hear"].as_str().unwrap_or("bass"), "gain": v["gain"].as_f64().unwrap_or(1.0), "with_screen": v["with_screen"] != false, "with_music": v["with_music"] != false, "vivid": v["vivid"].as_f64().unwrap_or(1.0), "calm": v["calm"].as_f64().unwrap_or(0.0),
+               "hear": v["hear"].as_str().unwrap_or("bass"), "gain": v["gain"].as_f64().unwrap_or(1.0), "mode": crate::player::mode_of(&store.data["idle"], &store.data["settings"]["mode"], &l.id), "vivid": v["vivid"].as_f64().unwrap_or(1.0), "calm": v["calm"].as_f64().unwrap_or(0.0),
                "ember": v["ember"].as_f64().unwrap_or(0.0), "reach": v["reach"].as_f64().unwrap_or(1.0), "tint": v["tint"].as_array().cloned().unwrap_or_else(|| vec![json!(100); 3]), "after": strip.then(|| v["after"].as_str().unwrap_or("before")),
                "glow": v["glow"].as_f64().unwrap_or(0.06), "pace": v["pace"].as_f64().unwrap_or(1.0)})
     }).collect();
-    json!({"test": testing, "lights": list, "mode": store.data["settings"]["mode"].as_str().unwrap_or("off"), "desk_fx": store.data["desk_fx"],
+    json!({"test": testing, "lights": list, "desk_fx": store.data["desk_fx"],
            "gpu": sensors::card().map(|c| json!({"heat": c.heat, "load": c.load}))})
 }
 
@@ -513,7 +514,7 @@ fn dress(app: &App, body: &Value) -> Reply {
                         ("music", body["music"].as_str().is_some_and(|m| crate::music::LOOKS.contains(&m))),
                         ("colors", body["colors"].as_str().is_some_and(|c| COLORS.contains(&c))), ("palette", looks::is_palette(&body["palette"])),
                         ("hear", body["hear"].as_str().is_some_and(|h| crate::music::HEAR.contains(&h))),
-                        ("with_screen", body["with_screen"].is_boolean()), ("with_music", body["with_music"].is_boolean()),
+                        ("mode", body["mode"].as_str().is_some_and(|m| ["off", "screen", "music"].contains(&m))),
                         ("vivid", between(&body["vivid"], 0.0, 3.0)), ("calm", between(&body["calm"], 0.0, 1.0)), ("ember", between(&body["ember"], 0.0, 0.6)), ("reach", between(&body["reach"], 0.3, 3.0)),
                         ("after", id == crate::govee::LIGHT && (body["after"] == "before" || body["after"] == "off")),
                         ("tint", body["tint"].as_array().is_some_and(|t| t.len() == 3 && t.iter().all(|c| c.is_number() && between(c, 0.0, 100.0)))),
@@ -549,6 +550,9 @@ fn dress(app: &App, body: &Value) -> Reply {
         if store.save().is_err() {
             return reply(500, json!({"error": "Couldn't save on this PC."}));
         }
+    }
+    if body["mode"] == "screen" || body["mode"] == "music" {
+        lock(&app.state).local = None; // as when all lights get it
     }
     reply(200, devices(app))
 }
@@ -596,14 +600,13 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
                 }
                 let _ = store.save();
                 let moved = !body["server"].is_null() && server(&store) != base;
-                let mode = store.data["settings"]["mode"].as_str().unwrap_or("off").to_string();
                 drop(store);
                 if moved {
                     let mut st = lock(&app.state);
                     (st.server_online, st.house) = (false, None); // not known to answer yet
                 }
-                if body["music_apps"].is_array() && mode == "music" {
-                    web::set_mode(app, "music");
+                if body["music_apps"].is_array() {
+                    lock(&app.state).sources.remove("music"); // the next picture starts it again, with these
                 }
             }
             if let Some(minutes) = body["away"].as_f64().filter(|m| (0.0..=600.0).contains(m)) {
@@ -627,7 +630,7 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
                     let _ = store.save();
                     screen
                 };
-                if let Some(source) = lock(&app.state).live_source.as_mut() {
+                if let Some(source) = lock(&app.state).sources.get_mut("screen") {
                     source.watch(&screen);
                 }
             }
@@ -648,7 +651,7 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
             None => reply(400, json!({"error": "That isn't a color."})),
         },
         // what Immersive sees (nothing while it's off), and the screens it can follow
-        ("GET", ["screen"]) => reply(200, json!({"sees": lock(&app.state).live_source.as_ref().and_then(|s| s.picture())})),
+        ("GET", ["screen"]) => reply(200, json!({"sees": lock(&app.state).sources.get("screen").and_then(|s| s.picture())})),
         ("GET", ["programs"]) => reply(200, json!(crate::music::programs())),
         ("GET", ["screens"]) => reply(200, json!(crate::follow::screens().into_iter().map(|(id, name, wide)| json!({"id": id, "name": name, "wide": wide})).collect::<Vec<_>>())),
         ("GET", ["setup"]) => reply(200, setup(app)),

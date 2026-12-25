@@ -86,8 +86,6 @@ fn main() {
     house::run(app.clone());
     timer::run(app.clone());
     hotkeys::run(app.clone());
-    let mode = lock(&app.store).data["settings"]["mode"].as_str().unwrap_or("off").to_string();
-    web::set_mode(&app, &mode);
     if args.iter().any(|a| a == "--headless") {
         loop {
             std::thread::park();

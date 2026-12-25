@@ -1,9 +1,9 @@
 //! The server inside the app (127.0.0.1 only): the built screens, and the addresses they ask for, answered for the
 //! PC's own lights (docs/SCREENS.md). PC-only addresses are under /api/pc/.
 use crate::lights::PcLight;
-use crate::player::{lock, rgb, App, Play};
+use crate::player::{lock, mode_of, rgb, App, Play};
 use crate::store::{new_id, now_ms, Store};
-use crate::{follow, house, music};
+use crate::house;
 use base64::Engine;
 use include_dir::{include_dir, Dir};
 use serde_json::{json, Map, Value};
@@ -131,24 +131,28 @@ fn control(store: &mut Store, id: &str, cmd: &Value) {
     }
 }
 
-/// Switch screen-following or music on or off; either one stops a show played here
+/// Give every light the same mode; screen-following and music stop a show played here
 pub fn set_mode(app: &App, mode: &str) {
-    let (apps, screen) = {
+    {
         let mut store = lock(&app.store);
         store.data["settings"]["mode"] = json!(mode);
+        for v in store.data["idle"].as_object_mut().into_iter().flat_map(|all| all.values_mut()).filter_map(Value::as_object_mut) {
+            v.remove("mode");
+        }
         let _ = store.save();
-        let chosen: Vec<String> = store.data["settings"]["music_apps"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(String::from)).collect();
-        (if chosen.is_empty() { music::DEFAULT_APPS.map(String::from).to_vec() } else { chosen }, store.data["settings"]["screen"].clone())
-    };
-    let mut st = lock(&app.state);
-    st.live_source = match mode {
-        "screen" => Some(Box::new(follow::Follow::start(follow::Watch::of(&screen)))),
-        "music" => Some(Box::new(music::Listen::start(apps))),
-        _ => None,
-    };
-    if st.live_source.is_some() {
-        st.local = None;
     }
+    if mode != "off" {
+        lock(&app.state).local = None;
+    }
+}
+
+/// The mode all lights have, or "mixed"
+pub fn mode_now(app: &App) -> String {
+    let ids: Vec<String> = lock(&app.state).lights.iter().map(|l| l.id.clone()).collect();
+    let store = lock(&app.store);
+    let (idle, all) = (&store.data["idle"], &store.data["settings"]["mode"]);
+    let first = ids.first().map_or(all.as_str().unwrap_or("off"), |id| mode_of(idle, all, id));
+    if ids.iter().all(|id| mode_of(idle, all, id) == first) { first.into() } else { "mixed".into() }
 }
 
 fn player_status(app: &App) -> Value {
@@ -207,9 +211,6 @@ fn play(app: &App, body: &Value) -> Reply {
             p.looping = body["loop"] == true;
             p.part = part_of(&body["part"]);
             p.output = output;
-            if output && lock(&app.state).live_source.is_some() {
-                set_mode(app, "off");
-            }
             lock(&app.state).local = Some(p);
             ok(player_status(app))
         }
@@ -699,9 +700,15 @@ mod tests {
         let app = app();
         call(&app, "GET", "/api/layout", Value::Null);
         lock(&app.store).data["settings"]["mode"] = json!("music");
-        lock(&app.state).live_source = Some(Box::new(Red));
+        lock(&app.state).sources.insert("music", Box::new(Red));
         assert_eq!(call(&app, "POST", "/api/player/play", json!({"show": {"id": "x", "duration": 5, "clips": "none"}, "output": true})).0, 400);
         assert_eq!(lock(&app.store).data["settings"]["mode"], "music");
+        assert_eq!(app.tick()["pc-jrainbow1"], [[255, 0, 0]; 8]);
+        // one played here has the lights too, and the mode is still there after it
+        let blue = json!({"id": "l", "duration": 60, "clips": [{"id": "c", "track": "all", "start": 0, "dur": 60, "effect": "solid", "params": {"color": "#0000ff"}}]});
+        assert_eq!(call(&app, "POST", "/api/player/play", json!({"show": blue, "output": true})).0, 200);
+        assert_eq!(app.tick()["pc-jrainbow1"], [[0, 0, 255]; 8]);
+        call(&app, "POST", "/api/player/stop", json!({}));
         assert_eq!(app.tick()["pc-jrainbow1"], [[255, 0, 0]; 8]);
         let (layout, groups) = layout_of(&lock(&app.store));
         let show = json!({"id": "h", "duration": 60, "clips": [{"id": "c", "track": "all", "start": 0, "dur": 60, "effect": "solid", "params": {"color": "#00ff00"}}]});
@@ -709,6 +716,23 @@ mod tests {
         house.output = true;
         lock(&app.state).house = Some(house);
         assert_eq!(app.tick()["pc-jrainbow1"], [[0, 255, 0]; 8]);
+    }
+
+    #[test]
+    fn each_light_can_have_its_own_mode() {
+        let app = app();
+        let other = PcLight { id: "pc-jrainbow2".into(), ..lock(&app.state).lights[0].clone() };
+        lock(&app.state).lights.push(other);
+        let ids = ["pc-jrainbow1", "pc-jrainbow2"];
+        lock(&app.state).sources.insert("music", Box::new(Red));
+        let give = |id: &str, mode: &str| call(&app, "POST", "/api/pc/devices", json!({"id": id, "mode": mode})).0;
+        assert_eq!((give(ids[0], "music"), give(ids[0], "party")), (200, 400));
+        let red = |app: &App, id: &str| app.tick()[id].iter().all(|c| *c == [255, 0, 0]);
+        assert!(red(&app, ids[0]) && !red(&app, ids[1]));
+        assert_eq!(mode_now(&app), "mixed");
+        set_mode(&app, "off"); // for all of them: its own goes too, and nothing listens any more
+        assert!(!red(&app, ids[0]) && lock(&app.state).sources.is_empty());
+        assert_eq!(mode_now(&app), "off");
     }
 
     #[test]

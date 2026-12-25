@@ -7,7 +7,7 @@ use crate::store::Store;
 use serde_json::{json, Value};
 use showstopper_engine::{blend_frames, loop_fade, render, show_lights, Frame, Geometry, Music};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -226,7 +226,8 @@ pub struct State {
     pub house: Option<Play>,
     /// whether the server answered last time it was asked
     pub server_online: bool,
-    pub live_source: Option<Box<dyn Source>>,
+    /// what listens to music or watches the screen, by the mode it is for, while a light has that mode
+    pub sources: BTreeMap<&'static str, Box<dyn Source>>,
     /// what the lights show right now, one color per bulb
     pub now: Colors,
     /// set to have the light list and header sizes worked out again
@@ -296,6 +297,11 @@ pub fn still_colors(idle: &Value, l: &PcLight) -> Vec<[u8; 3]> {
     (0..n).map(|i| px[i * px.len() / n].as_str().and_then(rgb).unwrap_or([0; 3]).map(|x| (x as f64 * k).round() as u8)).collect()
 }
 
+/// What a light does when no show plays: "off" (its own colors), "screen" or "music". `all`: the mode of the lights without one of their own
+pub fn mode_of<'a>(idle: &'a Value, all: &'a Value, id: &str) -> &'a str {
+    idle[id]["mode"].as_str().or(all.as_str()).unwrap_or("off")
+}
+
 impl State {
     pub fn online(&self, l: &PcLight) -> bool {
         if l.device == lights::OFF_BOARD { self.backlight } else { self.connected }
@@ -311,14 +317,15 @@ impl App {
 
     /// One tick: what every light shows now
     pub fn tick(&self) -> Colors {
-        let (idle, desk, layout, away) = {
+        let (idle, desk, layout, settings) = {
             let store = lock(&self.store);
             let desk = Some(store.data["desk_fx"].clone()).filter(|d| d["on"] == true);
             let layout = desk.as_ref().map(|_| store.data["layout"].clone()).unwrap_or_default();
-            (store.data["idle"].clone(), desk, layout, store.data["settings"]["away"].as_f64().unwrap_or(0.0))
+            (store.data["idle"].clone(), desk, layout, store.data["settings"].clone())
         };
+        let away = settings["away"].as_f64().unwrap_or(0.0);
         let mut st = lock(&self.state);
-        let State { local, house, live_source, lights, live, devices, .. } = &mut *st;
+        let State { local, house, sources, lights, live, devices, .. } = &mut *st;
         let mut out = live.resting(lights, &idle, desk.as_ref().map(|d| (d, &layout)), |l| {
             let mut px = still_colors(&idle, l);
             lights::settle(devices.iter().find(|d| d.index == l.device), l, &mut px);
@@ -343,12 +350,23 @@ impl App {
                 Some(_) => {}
             }
         }
-        // a house show with the PC set picked wins over screen-following and music
+        // a show wins over screen-following and music: they come back after it
         let mut quiet = true;
-        let free = house.is_none();
-        if let Some(source) = live_source.as_mut().filter(|_| free) {
-            out.extend(source.colors(lights, &idle));
-            quiet = source.quiet();
+        let free = house.is_none() && !playing;
+        for mode in ["screen", "music"] {
+            let mine: Vec<PcLight> = lights.iter().filter(|l| mode_of(&idle, &settings["mode"], &l.id) == mode).cloned().collect();
+            if mine.is_empty() {
+                sources.remove(mode);
+                continue;
+            }
+            let source = sources.entry(mode).or_insert_with(|| match mode {
+                "screen" => Box::new(crate::follow::Follow::start(crate::follow::Watch::of(&settings["screen"]))),
+                _ => Box::new(crate::music::Listen::start(crate::music::apps(&settings))),
+            });
+            if free {
+                out.extend(source.colors(&mine, &idle));
+                quiet &= source.quiet();
+            }
         }
         let typing = lights.iter().find(|l| l.grid.is_some() && (idle[&l.id]["typing"]["kind"].is_string() || !crate::effects::picked(&idle[&l.id]).is_empty())).filter(|_| !playing);
         match typing.and_then(|l| Some((l, out.get_mut(&l.id)?))) {

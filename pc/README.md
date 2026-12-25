@@ -3,7 +3,7 @@
 A tray app that runs this PC's lights: shows made here, house shows that include the PC, screen-following
 (immersive mode) and music lights. The gaming side has three screens and Settings:
 
-- `/lights`: every light, large and live, with its switch and brightness; what drives them (your colors, Immersive, Music) with
+- `/lights`: every light, large and live, with its switch and brightness; what drives all of them or each one (your colors, Immersive, Music) with
   what each has to set; and the saved looks.
 - `/design`: one light, bulb by bulb: painting, gradients, effects and the typing light.
 - `/#shows`: the same show editor as the house's (`web/`).

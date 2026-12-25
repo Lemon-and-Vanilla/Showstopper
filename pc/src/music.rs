@@ -15,6 +15,12 @@ pub const DEFAULT_APPS: [&str; 1] = ["Spotify.exe"];
 /// Chosen instead of a program: everything this PC plays. No file can have this name.
 pub const ANYTHING: &str = "*";
 
+/// The programs to listen to, as set
+pub fn apps(settings: &Value) -> Vec<String> {
+    let chosen: Vec<String> = settings["music_apps"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(String::from)).collect();
+    if chosen.is_empty() { DEFAULT_APPS.map(String::from).to_vec() } else { chosen }
+}
+
 /// The middle of each band of pitch, from bass to treble, in Hz
 const PITCHES: [f32; BANDS] = [60.0, 120.0, 250.0, 500.0, 1000.0, 2200.0, 4800.0, 9500.0];
 pub const BANDS: usize = 8;
@@ -422,7 +428,7 @@ impl Source for Listen {
             self.heard = Instant::now();
         }
         let dt = self.at.replace(Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f32()).min(0.2);
-        lights.iter().filter(|l| idle[&l.id]["with_music"] != false).map(|l| {
+        lights.iter().map(|l| {
             let v = &idle[&l.id];
             let tune = Tune::of(l, v);
             let s = tune.hears(&sound);

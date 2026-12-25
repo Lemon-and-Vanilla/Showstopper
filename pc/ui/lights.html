@@ -112,24 +112,35 @@ function resting(l, v, across, t) {
 }
 /** A pretend film: slow blobs of color. `x`, `y`: where on the screen, 0 to 1. */
 const film1 = (x, y, t) => hexOf([0, 2.1, 4.2].map((o) => 128 + 127 * Math.sin(t * .7 + o + x * 2.6 + Math.sin(t * .4 + y * 3))));
-const SCENES = {
-  off: (cv, t) => drawDesk(cv, lights, (l, b) => resting(l, l, desk, t)(b)),
-  screen: (cv, t) => drawDesk(cv, lights, (l, b) => { if (l.with_screen === false) return resting(l, l, desk, t)(b); const [x, y, w, h] = drawingOf(l).box; return l.shape === "ring" ? film1(.1, .5, t) : film1((b.x - x) / w, l.shape === "grid" ? 1 : (b.y - y) / h, t); }, (pen, x, y, w, h) => {
+/** The color of light `b` of `l` in a mode, with the settings `v` */
+function inMode(mode, l, b, t, v = l, across = desk) {
+  if (mode === "music") return fromFilm("look:" + (v.music || l.music), l, b, t);
+  if (mode !== "screen") return resting(l, v, across, t)(b);
+  const [x, y, w, h] = drawingOf(l).box;
+  return l.shape === "ring" ? film1(.1, .5, t) : film1((b.x - x) / w, l.shape === "grid" ? 1 : (b.y - y) / h, t);
+}
+/** What the drawn monitor shows in a mode */
+const SCREENS = {
+  screen: (t) => (pen, x, y, w, h) => {
     for (let c = 0; c < 16; c++) for (let r = 0; r < 9; r++) { pen.fillStyle = film1(c / 15, r / 8, t); pen.fillRect(x + c * w / 16, y + r * h / 9, w / 16 + 1, h / 9 + 1); }
-  }),
-  music: (cv, t) => drawDesk(cv, lights, (l, b) => l.with_music === false ? resting(l, l, desk, t)(b) : fromFilm("look:" + l.music, l, b, t), (pen, x, y, w, h) => {
+  },
+  music: (t) => (pen, x, y, w, h) => {
     const f = filmAt("look:bars", t) || [];
     for (let k = 0; k < 10; k++) { const v = Math.max(...rgbOf(f[k * 2] || "#000000")) / 255; pen.fillStyle = wheel(.62 + k * .03); pen.fillRect(x + w * (.1 + k * .08), y + h * (.9 - .75 * v), w * .055, h * (.05 + .75 * v)); }
-  }),
+  },
 };
+/** What picking a mode does: the light that's picked gets it, or all of them */
+const sceneOf = (key) => (cv, t) => drawDesk(cv, lights, (l, b) => inMode(!picked || l.id === picked ? key : l.mode, l, b, t), SCREENS[key]?.(t));
+/** The mode these lights have, or "mixed" */
+const modeOf = (ids) => { const all = new Set(lights.filter((l) => ids.includes(l.id)).map((l) => l.mode)); return all.size > 1 ? "mixed" : [...all][0] || "off"; };
 const MODES = [["off", "Your colors", "The colors, designs and effects you made"], ["screen", "Immersive", "The lights follow what's on your screen"], ["music", "Music", "The lights move with your music"]];
 
 const showing = () => settings.playing || settings.house_show;
 function whatOf(l) {
   if (!l.online) return "Not answering";
   if (showing()) return "In the show";
-  if (settings.mode === "screen" && l.with_screen) return "Follows the screen";
-  if (settings.mode === "music" && l.with_music) return LOOKS.find(([k]) => k === l.music)?.[1] || "Music";
+  if (l.mode === "screen") return "Follows the screen";
+  if (l.mode === "music") return LOOKS.find(([k]) => k === l.music)?.[1] || "Music";
   const named = (fx) => READY[fx.effect]?.[0] && fx.kind === "scene" ? READY[fx.effect][0] : GAUGES[fx.kind]?.[0] || nice(fx.effect);
   if (desk?.on) return `${named(desk)}, across the desk`;
   if (filmOf(l.fx)) return named(l.fx);
@@ -220,17 +231,17 @@ function sync() {
     p.name.setAttribute("aria-pressed", (id || null) === picked);
   }
   if (performance.now() > told) {
-    const words = !lights.length ? "" : settings.house_show ? "A house show has the lights. They come back after it." : settings.playing ? "A show is playing." : { screen: "The lights follow your screen. Click a light to set how that one does.", music: "Play a song. Click a light to give it its own style." }[settings.mode] || "Click a light to color it, or Everything to color them all.";
+    const words = !lights.length ? "" : settings.house_show ? "A house show has the lights. They come back after it." : settings.playing ? "A show is playing." : { screen: "The lights follow your screen. Click a light to give it its own mode.", music: "Play a song. Click a light to give it its own style or mode.", mixed: "Your lights have different modes. Click one to change it, or pick a mode for Everything." }[modeOf(lights.map((l) => l.id))] || "Click a light to color it, or Everything to color them all.";
     if ($("#hint").firstChild?.textContent !== words) $("#hint").replaceChildren(words, ...(settings.playing ? [" ", button("stop show", "Stop the show", () => api("player/stop", {}).then(load).catch(fail))] : []));
   }
-  for (const [key] of MODES) $(`[data-key="mode ${key}"]`).setAttribute("aria-pressed", !showing() && settings.mode === key);
+  for (const [key] of MODES) $(`[data-key="mode ${key}"]`).setAttribute("aria-pressed", !showing() && modeOf(chosen()) === key);
   panel();
 }
 function pick(id) { picked = id; sync(); }
 $("#modes").append(...MODES.map(([key, name, what]) => put(html("button", { type: "button", title: what, onclick: () => {
   if (key !== "off" && settings.playing && !confirm("This will stop the show.")) return;
-  api("pc/settings", { mode: key }).then((x) => { settings = x; told = 0; sync(); }, fail);
-} }, moving(html("canvas", { ariaHidden: "true" }), SCENES[key]), name), "mode " + key)));
+  api(...(picked ? ["pc/devices", { id: picked, mode: key }] : ["pc/settings", { mode: key }])).then(() => { told = 0; return load(); }).catch(fail);
+} }, moving(html("canvas", { ariaHidden: "true" }), sceneOf(key)), name), "mode " + key)));
 addEventListener("keydown", (e) => { if (e.key === "Escape" && picked && !document.querySelector("dialog[open], .pc-menu")) pick(null); });
 
 // ---- the side panel: the color of what's picked
@@ -284,7 +295,7 @@ let programs = [];
 const ANYTHING = "*", KNOWN = { msedge: "Microsoft Edge", chrome: "Google Chrome", vlc: "VLC", steelseriessonar: "SteelSeries Sonar", wallpaper64: "Wallpaper Engine", wmplayer: "Windows Media Player", "microsoft.media.player": "Media Player" };
 const programName = (file) => { const n = file.replace(/\.exe$/i, ""); return KNOWN[n.toLowerCase()] || n[0].toUpperCase() + n.slice(1); };
 const askPrograms = () => api("pc/programs").then((p) => { if (JSON.stringify(p) !== JSON.stringify(programs)) { programs = p; panel(); } }, () => {});
-setInterval(() => { if (!document.hidden && settings.mode === "music") askPrograms(); }, 5000);
+setInterval(() => { if (!document.hidden && lights.some((l) => l.mode === "music")) askPrograms(); }, 5000);
 function soundFrom() {
   const now = settings.music_apps, files = [];
   for (const f of ["Spotify.exe", ...now, ...programs]) if (f !== ANYTHING && !files.some((x) => x.toLowerCase() === f.toLowerCase())) files.push(f);
@@ -304,8 +315,6 @@ function musicParts(its) {
     section("Part of the sound", seg("hear", "Part of the sound", [["bass", "Bass"], ["voice", "Vocals"], ["high", "High"], ["all", "All"]], same("hear"), (v) => keep({ hear: v })), ...(look === "bars" ? [html("p", { className: "note", textContent: "Pitch bars always show every pitch." })] : [])),
     section("Feel", level("gain", "How strongly it reacts", [.2, 3, .1], (v) => `${v.toFixed(1)}×`), level("glow", "Glow when it's quiet", [0, .6, .02], (v) => `${Math.round(v * 100)}%`), level("pace", "How fast it moves", [.25, 3, .05], (v) => `${v.toFixed(2)}×`))];
 }
-/** Whether these lights join in with a mode; one that doesn't keeps its own colors */
-const joins = (its, key, text) => section("", toggle(key, text, its.every((l) => l[key]), (on) => dress(its.map((l) => l.id), { [key]: on })), ...(its.length === 1 && !its[0][key] ? [html("p", { className: "note", textContent: "It keeps its own colors and effects meanwhile." })] : []));
 
 // ---- Immersive: which part of which screen, and how the lights follow it
 let sees = null;
@@ -356,7 +365,7 @@ function screenPicture() {
   return box;
 }
 setInterval(async () => {
-  if (document.hidden || settings.mode !== "screen" || !$(".sees")) return;
+  if (document.hidden || !$(".sees")) return;
   try { ({ sees } = await api("pc/screen")); } catch { /* asked again in a moment */ }
 }, 150);
 function screenParts(its, l) {
@@ -365,12 +374,12 @@ function screenParts(its, l) {
   const s = settings.screen, whole = s.part[2] > .99 && s.part[3] > .99;
   const which = put(html("select", { ariaLabel: "Which screen", onchange: () => setScreen({ monitor: which.value }) }, ...[{ id: "", name: "Always the main screen" }, ...screens].map((m) => html("option", { value: m.id, textContent: m.name, selected: m.id === s.monitor }))), "monitor");
   return [
-    ...(l ? [joins(its, "with_screen", "Follows the screen")] : [section("What they follow", screenPicture(), ...(screens.length > 1 ? [html("div", { className: "fld" }, which)] : []),
+    section("What they follow", screenPicture(), ...(screens.length > 1 ? [html("div", { className: "fld" }, which)] : []),
       whole ? html("p", { className: "note", textContent: "Pull a corner to follow only part of the screen." }) : html("div", { className: "btns" }, button("whole", "Follow the whole screen", () => setScreen({ part: [0, 0, 1, 1] }))),
-      toggle("bars", "Leave out a film's black bars", s.bars, (bars) => setScreen({ bars })))]),
-    ...(l && !l.with_screen ? [] : [section("Feel", level("calm", "Smoothness", [0, 1, .05], (v) => v ? percent(v) : "Off, instant"), level("vivid", "Color strength", [0, 2.5, .1], (v) => `${v.toFixed(1)}×`),
+      toggle("bars", "Leave out a film's black bars", s.bars, (bars) => setScreen({ bars }))),
+    section("Feel", level("calm", "Smoothness", [0, 1, .05], (v) => v ? percent(v) : "Off, instant"), level("vivid", "Color strength", [0, 2.5, .1], (v) => `${v.toFixed(1)}×`),
       level("ember", "Your color in dark scenes", [0, .6, .05], (v) => v ? percent(v) : "Off"),
-      ...(l?.shape === "loop" ? [slider("reach", "How far into the picture it looks", [.3, 3, .1], l.reach, (v) => v < .8 ? "Only the edge" : v < 1.4 ? "Near the edge" : v < 2.2 ? "Further in" : "Far in", (v) => keep({ reach: v }))] : []))]),
+      ...(l?.shape === "loop" ? [slider("reach", "How far into the picture it looks", [.3, 3, .1], l.reach, (v) => v < .8 ? "Only the edge" : v < 1.4 ? "Near the edge" : v < 2.2 ? "Further in" : "Far in", (v) => keep({ reach: v }))] : [])),
     ...(l?.shape === "loop" ? [section("", html("p", { className: "note" }, "Colors look off on your wall? ", html("a", { href: "/settings", textContent: "Set its color balance", style: "display:inline-block;padding:4px 0" })))] : []),
   ];
 }
@@ -385,16 +394,18 @@ function showSaturation() {
   keepFocus(box, () => box.replaceChildren(...(its.length ? [section("", slider("saturation", "Saturation", [0, 200, 5], first, (v) => !same && v === first ? "Mixed" : v === 100 ? "Normal" : `${v}%`, go, go))] : [])));
 }
 function fillPanel() {
-  const box = $("#panel"), l = lights.find((x) => x.id === picked), ids = chosen(), c = ids.length ? colorOf(ids) : null, mode = settings.mode || "off";
+  const box = $("#panel"), l = lights.find((x) => x.id === picked), ids = chosen(), c = ids.length ? colorOf(ids) : null, mode = modeOf(ids);
   if (!lights.length) { panelOf = undefined; return box.replaceChildren(section("", html("p", { className: "note", textContent: "Colors show up here once there's a light." }))); }
   const title = () => html("div", { className: "insp-h" }, html("h2", { className: "insp-title", textContent: l ? l.name : "Everything" }));
   if (mode !== "off") {
-    const now = JSON.stringify([mode, picked, lights.map((x) => [x.id, x.music, x.colors, x.palette, x.hear, x.gain, x.glow, x.pace, x.with_screen, x.with_music, x.calm, x.vivid, x.ember, x.reach]), palettes, settings.music_apps, programs, settings.screen, screens]);
+    const now = JSON.stringify([mode, picked, lights.map((x) => [x.id, x.music, x.colors, x.palette, x.hear, x.gain, x.glow, x.pace, x.mode, x.calm, x.vivid, x.ember, x.reach]), palettes, settings.music_apps, programs, settings.screen, screens]);
     if (panelOf === now || inUse() || $(".area:active")) return;
     panelOf = now;
-    keepFocus(box, () => box.replaceChildren(title(), ...(mode === "screen" ? screenParts(lights.filter((x) => ids.includes(x.id)), l) : [l ? joins([l], "with_music", "Follows the music") : soundFrom(), ...(l && !l.with_music ? [] : musicParts(lights.filter((x) => ids.includes(x.id))))]), html("div", { id: "saturation" })));
+    const its = lights.filter((x) => ids.includes(x.id)), has = (m) => its.some((x) => x.mode === m);
+    const parts = mode === "screen" ? screenParts(its, l) : mode === "music" ? [soundFrom(), ...musicParts(its)] : [section("", html("p", { className: "note", textContent: "Your lights have different modes. Click a light to change its mode and settings, or pick a mode above to give it to all of them." })), ...(has("music") ? [soundFrom()] : [])];
+    keepFocus(box, () => box.replaceChildren(title(), ...parts, html("div", { id: "saturation" })));
     if (mode === "screen" && !screens.length) api("pc/screens").then((s) => { screens = s; panel(); }, () => {});
-    if (mode === "music" && !programs.length) askPrograms();
+    if (has("music") && !programs.length) askPrograms();
     drawMoving();
     return;
   }
@@ -479,11 +490,10 @@ function showLooks() {
   const shelf = (body) => api("pc/shelf", { kind: "looks", ...body }).then((s) => { looks = s.looks; showLooks(); }, fail);
   keepFocus($("#looks"), () => $("#looks").replaceChildren(html("h2", { textContent: "Looks" }), button("save look", looks.length ? "+ Save this look" : "+ Save how the lights are now", async () => { const name = await askName("Save the desk as a look"); if (name) shelf({ name }); }, {}, "btn ghost"),
     ...(looks.length ? [button("timer", { turns: `Every ${often(timer.every)}`, clock: "By the clock" }[timer.kind] || "When they change", askTimer, { title: "Have looks take turns, or change at a time of day", "aria-pressed": ["turns", "clock"].includes(timer.kind) }, "btn ghost")] : []), ...looks.map((k) => {
-    const what = { screen: "Immersive", music: "Music" }[k.mode] || "Your colors";
-    const scene = (cv, t) => k.mode === "off" ? drawDesk(cv, lights, (l, b) => resting(l, { painted: false, ...k.idle[l.id] }, k.desk_fx, t)(b))
-      : k.mode === "music" ? drawDesk(cv, lights, (l, b) => fromFilm("look:" + (k.idle[l.id]?.music || l.music), l, b, t)) : SCENES[k.mode]?.(cv, t);
+    const modeIn = (l) => k.idle[l.id]?.mode || k.mode, modes = new Set(lights.map(modeIn)), what = modes.size > 1 ? "Different modes" : { screen: "Immersive", music: "Music" }[[...modes][0]] || "Your colors";
+    const scene = (cv, t) => drawDesk(cv, lights, (l, b) => inMode(modeIn(l), l, b, t, { painted: false, ...k.idle[l.id] }, k.desk_fx), modes.size > 1 ? undefined : SCREENS[[...modes][0]]?.(t));
     const use = put(html("button", { type: "button", className: "btn look", title: k.name, onclick: () => {
-      if (k.mode !== "off" && settings.playing && !confirm("This will stop the show.")) return;
+      if (lights.some((l) => modeIn(l) !== "off") && settings.playing && !confirm("This will stop the show.")) return;
       api("pc/looks/" + k.id, {}).then(() => { say(`${k.name} is on.`); return load(); }).catch(fail);
     } }, moving(html("canvas", { ariaHidden: "true" }), scene), html("span", {}, html("b", { textContent: k.name }), html("small", { textContent: what }))), "look " + k.id);
     const rename = Object.assign(button("rename " + k.id, "Rename", async () => { const name = await askName("Rename this look", k.name); if (name) shelf({ rename: k.id, name }); }), { hidden: true }); // in the right-click menu

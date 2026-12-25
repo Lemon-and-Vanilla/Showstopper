@@ -223,7 +223,7 @@ impl Source for Follow {
         let part = self.part(&pic);
         let dt = self.at.replace(Instant::now()).map_or(1.0, |t| t.elapsed().as_secs_f32());
         self.shown.retain(|id, _| lights.iter().any(|l| l.id == *id));
-        lights.iter().filter(|l| idle[&l.id]["with_screen"] != false).map(|l| {
+        lights.iter().map(|l| {
             let v = &idle[&l.id];
             // as bright as the light is set; the screen's own brightness while nothing is
             let power = if v["on"] != false && v["brightness"].is_null() { 1.0 } else { crate::effects::power(v) };
@@ -267,7 +267,6 @@ mod tests {
         assert_eq!(lit(serde_json::json!({"on": false})), 0);
         assert_eq!(lit(serde_json::json!({"brightness": 50})), 100);
         assert_eq!(lit(serde_json::json!({})), 200);
-        assert_eq!(f.colors(&[l], &serde_json::json!({"k": {"with_screen": false}})).len(), 0); // it keeps what it had
     }
 
     fn still(pic: Picture, screen: Value) -> Follow {
