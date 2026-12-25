@@ -196,6 +196,24 @@ Read from Glorious CORE 2.1.25; nothing was sent to either device. The keyboard 
 - Decision: not for shows, as with the mice, since every change may be a write to that memory.
 - Not known: why the lights go dark after our messages until a replug or a layer switch.
 - 0009 is dated 2024-07-26 in its file name and 2024-09-27 in Glorious's changelog, so it is not new.
-- Possible later, owner's choice: community QMK firmware for the GMMK 3 100% ANSI adds live per-key color over
-  OpenRGB (ell1010/QMK-OpenRGB, phizuol/QMK-OpenRGB; "viahybrid" files). It replaces Glorious's firmware, so CORE
-  would no longer manage it. A way back to the original firmware was not found; get that from Glorious first.
+- Possible later, owner's choice: custom QMK firmware (next section).
+
+### Custom firmware for the GMMK 3 100% ANSI, researched 2026-12-24 (web pages, source code and CORE's files; nothing downloaded to flash, nothing sent)
+
+- **It exists and comes from Glorious.** Their FAQ says the wired non-HE GMMK 3 supports QMK, and their GitLab has the source
+  (glorious-public/qmk_firmware, branch `gmmk3_p100_ansi_iso_wired`). That source has no OpenRGB support.
+- **ell1010/QMK-OpenRGB adds it** (`gmmk_gmmk3_p100_ansi_viahybrid.bin`). Its source uses OpenRGB protocol 0xE, which OpenRGB 1.1
+  reads. The keyboard becomes 504B:320F and must be added by hand in OpenRGB's QMK settings. OpenRGB then offers "Direct"
+  without automatic saving, which is what `orgb.rs` asks for, so no code change is expected. Not tried.
+- That ANSI file is from 2025-03-30. The fix of 2026-10-27 for dropped VIA messages rebuilt only the ISO file.
+- Reports: one ANSI owner describes using OpenRGB, others run QMK on the ANSI model; two ISO/65% owners flashed fine but
+  neither VIA nor OpenRGB saw the keyboard.
+- **No proven way back to Glorious's firmware:**
+  - Glorious has "go back" pages with files for the GMMK PRO and Numpad. None was found for the GMMK 3.
+  - CORE's updater package for 0009 exists, but CORE expects this keyboard's update mode at 2442:B051. The chip's own flashing mode
+    is 342D:DFA0, so the updater may not find a keyboard that runs QMK. Not tested.
+  - Backing up first is risky: if the chip is read-protected, the usual tool (wb32-dfu-updater) changes the protection by
+    itself after a countdown, which may erase the firmware. Whether this keyboard is protected is not known.
+- A bad flash should be repairable with QMK (the chip's flashing mode, hold Esc while plugging in); the open question is only
+  getting Glorious's own firmware back.
+- Recommendation: wait until Glorious supplies the original GMMK 3 100% ANSI wired .bin and steps. Then the owner flashes.
