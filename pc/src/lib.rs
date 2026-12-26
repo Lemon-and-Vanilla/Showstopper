@@ -12,6 +12,7 @@ pub mod store;
 pub mod timer;
 pub mod follow;
 pub mod govee;
+pub mod mouse;
 pub mod music;
 pub mod house;
 pub mod web;

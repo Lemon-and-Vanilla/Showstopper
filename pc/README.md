@@ -48,5 +48,8 @@ house's `style.css`.
 
 - Only color commands. A device is painted only while in a "Direct" mode that doesn't save (`src/orgb.rs`), so a
   mouse whose every mode saves is left alone. The one exception is the owner pressing "Save to the mouse".
+- **The old wired Glorious Model O** (USB `258A:0036`) is driven straight over USB, without OpenRGB, and only when it
+  says its firmware is `VL03`: the owner's changed copy of Glorious's V103 that applies new settings without saving
+  them (`src/mouse.rs`). With the original firmware it is sent nothing. How the firmware was changed: `PC-REQUESTS.md`.
 - Govee: only the monitor strip (`MODELS` in `src/govee.rs`) is driven. Other Govee lights belong to the house.
 - Only this app's own pages can use its server (`web::allowed`).

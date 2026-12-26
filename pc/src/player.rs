@@ -222,6 +222,8 @@ pub struct State {
     pub connected: bool,
     /// whether the strip behind the monitor is answering
     pub backlight: bool,
+    /// the mouse with the firmware that doesn't save is plugged in (`mouse`)
+    pub mouse: bool,
     pub local: Option<Play>,
     pub house: Option<Play>,
     /// whether the server answered last time it was asked
@@ -304,7 +306,7 @@ pub fn mode_of<'a>(idle: &'a Value, all: &'a Value, id: &str) -> &'a str {
 
 impl State {
     pub fn online(&self, l: &PcLight) -> bool {
-        if l.device == lights::OFF_BOARD { self.backlight } else { self.connected }
+        if l.id == crate::mouse::LIGHT { self.mouse } else if l.device == lights::OFF_BOARD { self.backlight } else { self.connected }
     }
 }
 

@@ -62,6 +62,9 @@ pub fn shapes() -> Vec<Value> {
 
 /// Where lights of each kind go on the desk: the first place nothing is at yet
 fn spot(l: &PcLight, there: &[Value]) -> Option<Vec<[f64; 2]>> {
+    if l.id == crate::mouse::LIGHT {
+        return Some(vec![[1410.0, 771.0], [1450.0, 771.0]]); // on the drawn mouse
+    }
     let ring = |x: f64, y: f64, r: f64| vec![[x - r, y - r], [x + r, y + r]];
     let line = |y: f64| vec![[500.0, y], [1380.0, y]];
     let places = match l.shape() {

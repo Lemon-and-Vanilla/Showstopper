@@ -3,7 +3,7 @@
 
 use showstopper_pc::player::{lock, App};
 use showstopper_pc::store::Store;
-use showstopper_pc::{desk, govee, hotkeys, house, log, looks, orgb, timer, web, window};
+use showstopper_pc::{desk, govee, hotkeys, house, log, looks, mouse, orgb, timer, web, window};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -83,6 +83,7 @@ fn main() {
     lock(&app.store).clear_media();
     app.clone().run(orgb::PORT);
     govee::run(app.clone());
+    mouse::run(app.clone());
     house::run(app.clone());
     timer::run(app.clone());
     hotkeys::run(app.clone());

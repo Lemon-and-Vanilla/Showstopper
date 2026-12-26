@@ -44,6 +44,15 @@ The first pass only read the list. A color test followed (below).
   Also checked libratbag's driver for the same chip: no temporary color command is documented in either; a change
   means writing the mouse's whole settings block back (DPI included). Other projects were not checked.
   **Owner's decision (2026-12-21):** Leave it dark for now. When the Model O Eternal arrives, if it's similar, the owner is willing to try hacking the current Model O (losing that one is fine).
+  **Owner's decision (2026-12-26), replacing the one above:** the old Model O is a test mouse. The PC agent may flash
+  it and send it save commands (this mouse only; the brief's "send it nothing" no longer holds for it).
+  **Result:** it now takes live colors. Its chip is a SinoWealth SH68F89; the firmware (V103) was read out with
+  `sinowisp` (github.com/karstx/sinowisp, device `glorious-model-o`) and taken apart. A settings write (report 4,
+  command 0x11) goes straight into the mouse's working memory, and the main loop then applies it and saves it to
+  flash. The change: the 3-byte call to the save routine at 0x5409 is replaced by `00 00 00`, and the version text at
+  0x5B61 is changed from `V103` to `VL03` so software can tell. Nothing else differs. About 110 color changes a second
+  were measured, and the settings read back unchanged afterwards. After `sinowisp` reads or writes, the mouse must be
+  unplugged and plugged in again. Glorious's firmware itself is not in this repository.
 - **Motherboard:** use only Direct mode. Some of the board's other modes set its "save to flash" flag.
 - **SteelSeries GG is running** and will probably fight over the Apex 7's colors.
 

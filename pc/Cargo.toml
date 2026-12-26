@@ -15,6 +15,7 @@ windows-capture = "2"
 wasapi = "0.28"
 sysinfo = "0.37"
 socket2 = "0.6"
+hidapi = "2" # the mouse, straight over USB
 tauri = { version = "2", features = ["tray-icon"] }
 webview2-com = "0.39" # the version tauri uses
 
