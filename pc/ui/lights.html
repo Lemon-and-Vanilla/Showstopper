@@ -203,6 +203,7 @@ function build() {
     // lights in a row are equally tall: each takes room by its shape. A long one gets a row of its own.
     tile.style.flex = wide > 2.5 ? "1 1 100%" : `${wide} 1 ${wide * 140}px`;
     if (l.shape === "ring") tile.style.maxWidth = "420px";
+    if (wide < 1) tile.style.maxWidth = "160px"; // a small thing stays small, also alone in its row
     parts.set(l.id, { ...c, box: tile, cv });
     return tile;
   })));
