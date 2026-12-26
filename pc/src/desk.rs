@@ -60,10 +60,13 @@ pub fn shapes() -> Vec<Value> {
     out
 }
 
+/// The mouse's lights on the drawn mouse: its wheel first, then down both sides to its back
+const MOUSE: [[f64; 2]; 2] = [[1430.0, 722.0], [1430.0, 826.0]];
+
 /// Where lights of each kind go on the desk: the first place nothing is at yet
 fn spot(l: &PcLight, there: &[Value]) -> Option<Vec<[f64; 2]>> {
     if l.id == crate::mouse::LIGHT {
-        return Some(vec![[1410.0, 771.0], [1450.0, 771.0]]); // on the drawn mouse
+        return Some(MOUSE.to_vec());
     }
     let ring = |x: f64, y: f64, r: f64| vec![[x - r, y - r], [x + r, y + r]];
     let line = |y: f64| vec![[500.0, y], [1380.0, y]];
@@ -101,6 +104,9 @@ pub fn fixture(store: &Store, l: &PcLight, slot: usize) -> Value {
 /// Make a light's place in a layout fit the number of bulbs it has now. It stays where it was put.
 pub fn refit(l: &PcLight, layout: &mut Value) {
     for f in layout["fixtures"].as_array_mut().into_iter().flatten().filter(|f| f["deviceId"] == l.id.as_str()) {
+        if l.id == crate::mouse::LIGHT && f["handles"] == json!([[1410.0, 771.0], [1450.0, 771.0]]) {
+            lights::put(l, f, &MOUSE); // where it was drawn before its lights were known to run front to back
+        }
         let had = f["count"].as_u64().unwrap_or(0) as usize; // read with the bulbs it had
         if had == lights::bulbs(l) {
             continue; // the owner may have bent it by hand on the Sets screen

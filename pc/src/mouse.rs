@@ -119,11 +119,21 @@ fn drive(app: &App, cmd: &HidDevice, cfg: &HidDevice) -> hidapi::HidResult<()> {
         cmd.get_feature_report(&mut b)?;
         b[2]
     };
+    let light = PcLight { id: LIGHT.into(), name: "Mouse".into(), device: OFF_BOARD, zone: 0, grid: None, leds: LEDS, header: false };
+    {
+        let mut store = lock(&app.store);
+        for layout in ["layout", "drawn_layout"] {
+            if store.data[layout].is_object() {
+                crate::desk::refit(&light, &mut store.data[layout]);
+            }
+        }
+        let _ = store.save();
+    }
     {
         let mut st = lock(&app.state);
         st.mouse = true;
         if !st.lights.iter().any(|l| l.id == LIGHT) {
-            st.lights.push(PcLight { id: LIGHT.into(), name: "Mouse".into(), device: OFF_BOARD, zone: 0, grid: None, leds: LEDS, header: false });
+            st.lights.push(light);
         }
     }
     log::note("mouse", "Connected.");
