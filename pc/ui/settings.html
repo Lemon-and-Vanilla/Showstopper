@@ -22,6 +22,7 @@
   .part b { font-size: 14px; font-weight: 600; } .part .btns { margin-top: var(--s3); }
   .part .fld { margin-bottom: var(--s3); max-width: 300px; } .part .fld:last-child { margin: 0; }
   .part input[type=number] { width: 72px; }
+  .part .dpi input[type=number] { width: 64px; } .part .dpi input[aria-current] { border-color: var(--ink); }
   .plugs { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); }
   .plug { display: flex; align-items: center; gap: var(--s4); margin-top: var(--s3); } .plug b { font-weight: 600; min-width: 120px; }
 
@@ -126,6 +127,22 @@ pages.lights = (() => {
       button("less " + l.id, "Turn ↺", () => keep({ turn: (l.turn + 1) % n }), {}, "btn"), button("more " + l.id, "Turn ↻", () => keep({ turn: (l.turn + n - 1) % n }), {}, "btn"), button("flip " + l.id, "Other way round", () => keep({ flip: !l.flip }), { "aria-pressed": l.flip }, "btn"))));
     if (l.fps) built.push(slider("fps " + l.id, "Updates a second (lower it if the light skips)", [10, 30, 1], l.fps, (v) => v, (v) => keep({ fps: v })));
     if (l.after) built.push(html("div", { className: "fld" }, html("span", { textContent: "When Showstopper closes" }), seg("after", "When Showstopper closes", [["before", "As it was before"], ["off", "Turn off"]], l.after, (v) => keep({ after: v }))));
+    if (l.mouse) { // the mouse's own settings: kept by Showstopper and sent to it, as its changed firmware saves nothing
+      const m = l.mouse, set = (more) => keep({ mouse: more });
+      if (m.dpi) {
+        const steps = m.dpi.map((d, i) => {
+          const box = put(html("input", { type: "number", min: 100, max: 12000, step: 100, value: d, ariaLabel: `DPI step ${i + 1}` }), `dpi ${i} ${l.id}`, i === m.active - 1 ? { "aria-current": "true" } : {});
+          box.onchange = () => { if (box.value && box.checkValidity()) set({ dpi: m.dpi.map((x, k) => k === i ? +box.value : x) }); else box.value = d; };
+          return box;
+        });
+        built.push(html("div", { className: "fld" }, html("span", { textContent: `DPI steps. The mouse's DPI button switches between them; it is on ${m.dpi[m.active - 1] ?? "?"} now.` }), html("div", { className: "row dpi" }, ...steps,
+          ...(m.dpi.length < 6 ? [button("dpi more " + l.id, "Add a step", () => set({ dpi: [...m.dpi, Math.min(12000, m.dpi.at(-1) + 400)] }), {}, "btn")] : []),
+          ...(m.dpi.length > 1 ? [button("dpi less " + l.id, "Remove the last", () => set({ dpi: m.dpi.slice(0, -1) }), {}, "btn")] : []))));
+      }
+      if (m.rate) built.push(html("div", { className: "fld" }, html("span", { textContent: "Reports a second (how often it tells the PC where it is)" }), seg("rate " + l.id, "Reports a second", [125, 250, 500, 1000].map((r) => [r, String(r)]), m.rate, (r) => set({ rate: r }))));
+      if (m.lod) built.push(html("div", { className: "fld" }, html("span", { textContent: "How high it still tracks when lifted" }), seg("lod " + l.id, "Lift-off distance", [[2, "Low (2 mm)"], [3, "High (3 mm)"]], m.lod, (v) => set({ lod: v }))));
+      built.push(slider("debounce " + l.id, "Click delay", [4, 16, 2], m.debounce, (v) => `${v} ms`, (v) => set({ debounce: v })), html("p", { className: "note", textContent: "Raise the click delay if one click counts twice." }));
+    }
     const tint = (i, name) => slider(`tint ${i} ${l.id}`, name, [20, 100, 1], l.tint[i], (v) => `${v}%`, (v) => keep({ tint: l.tint.map((x, k) => k === i ? v : x) }));
     const plain = l.tint.every((v) => v === 100), balance = html("details", { className: "balance", open: balancing.has(l.id), ontoggle: () => { if (!balance.isConnected) return; balance.open ? balancing.add(l.id) : balancing.delete(l.id); } },
       html("summary", { textContent: plain ? "Color balance" : "Color balance, adjusted" }), html("p", { className: "note", textContent: "Show white on it. If it looks tinted, lower that color until it looks white." }),

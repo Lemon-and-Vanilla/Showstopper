@@ -224,6 +224,8 @@ pub struct State {
     pub backlight: bool,
     /// the mouse with the firmware that doesn't save is plugged in (`mouse`)
     pub mouse: bool,
+    /// its settings as they are now, for the settings page
+    pub mouse_set: Value,
     pub local: Option<Play>,
     pub house: Option<Play>,
     /// whether the server answered last time it was asked

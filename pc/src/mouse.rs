@@ -5,6 +5,7 @@ use crate::lights::{PcLight, OFF_BOARD};
 use crate::log;
 use crate::player::{lock, App};
 use hidapi::{HidApi, HidDevice};
+use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -25,6 +26,53 @@ pub fn with_color(base: &[u8], c: [u8; 3]) -> Vec<u8> {
     s[0x38] = s[0x38] & 0x0F | 0x40;
     (s[0x39], s[0x3A], s[0x3B]) = (c[0], c[2], c[1]); // kept as red, blue, green
     s
+}
+
+const RATES: [u64; 4] = [125, 250, 500, 1000];
+/// DPI steps the mouse has room for
+const STEPS: usize = 6;
+/// the sensor whose DPI numbers are known here (PMW3360: a step is `dpi / 100 - 1`)
+const SENSOR: u8 = 6;
+
+/// Whether these are settings the owner can choose: `dpi` (the steps), `rate`, `lod` (mm), `debounce` (ms)
+pub fn fits(v: &Value) -> bool {
+    let dpi = |d: &Value| d.as_u64().is_some_and(|d| (100..=12000).contains(&d) && d % 100 == 0);
+    v.as_object().is_some_and(|m| m.iter().all(|(k, v)| match k.as_str() {
+        "dpi" => v.as_array().is_some_and(|a| (1..=STEPS).contains(&a.len()) && a.iter().all(dpi)),
+        "rate" => v.as_u64().is_some_and(|r| RATES.contains(&r)),
+        "lod" => v == 2 || v == 3,
+        "debounce" => v.as_u64().is_some_and(|d| (4..=16).contains(&d) && d % 2 == 0),
+        _ => false,
+    }))
+}
+
+/// The mouse's settings with the owner's choices laid over them. Which step is in use stays the mouse's own: its button picks it.
+pub fn with_settings(base: &[u8], chosen: &Value) -> Vec<u8> {
+    let mut s = base.to_vec();
+    if let Some(at) = chosen["rate"].as_u64().and_then(|r| RATES.iter().position(|x| *x == r)) {
+        s[0x0A] = s[0x0A] & 0xF0 | (at as u8 + 1);
+    }
+    // not while the mouse counts sideways and up-down apart, or with a sensor whose numbers aren't known
+    if let Some(steps) = chosen["dpi"].as_array().filter(|a| (1..=STEPS).contains(&a.len()) && s[9] == SENSOR && s[0x0A] & 0x80 == 0) {
+        let n = steps.len() as u8;
+        s[0x0B] = (s[0x0B] >> 4).clamp(1, n) << 4 | n;
+        s[0x0C] = 0xFF << n;
+        for (i, d) in steps.iter().enumerate() {
+            s[0x0D + i] = (d.as_u64().unwrap_or(800) / 100).clamp(1, 120) as u8 - 1;
+        }
+    }
+    if let Some(mm) = chosen["lod"].as_u64().filter(|_| s[0x81] != 0xFF) {
+        s[0x81] = mm as u8 - 1;
+    }
+    s
+}
+
+/// What the page shows of the settings
+pub fn told(s: &[u8], debounce: u8) -> Value {
+    let n = (s[0x0B] & 0x0F).min(STEPS as u8) as usize;
+    let dpi: Vec<u64> = (0..n).map(|i| (s[0x0D + i] as u64 + 1) * 100).collect();
+    json!({"dpi": if s[9] == SENSOR && s[0x0A] & 0x80 == 0 { json!(dpi) } else { Value::Null }, "active": s[0x0B] >> 4,
+           "rate": RATES.get((s[0x0A] & 0x0F).wrapping_sub(1) as usize), "lod": (s[0x81] != 0xFF).then(|| s[0x81] + 1), "debounce": debounce as u64 * 2})
 }
 
 /// (commands, settings): Windows shows them as two devices
@@ -52,12 +100,20 @@ fn open(api: &HidApi) -> Option<(HidDevice, HidDevice)> {
 }
 
 fn drive(app: &App, cmd: &HidDevice, cfg: &HidDevice) -> hidapi::HidResult<()> {
-    let mut base = [4u8; 520];
-    cmd.send_feature_report(&[5, 0x11, 0, 0, 0, 0])?;
-    let n = cfg.get_feature_report(&mut base)?;
-    if n < SETTINGS || base[1] != 0x11 {
-        return Ok(()); // not the settings we know: nothing is written
-    }
+    // what the mouse has saved: asked again a few times a second, as its own DPI button changes it
+    let saved = || -> hidapi::HidResult<Option<[u8; 520]>> {
+        let mut b = [4u8; 520];
+        cmd.send_feature_report(&[5, 0x11, 0, 0, 0, 0])?;
+        let n = cfg.get_feature_report(&mut b)?;
+        Ok((n >= SETTINGS && b[1] == 0x11).then_some(b))
+    };
+    let Some(mut base) = saved()? else { return Ok(()) }; // not the settings we know: nothing is written
+    let mut debounce = {
+        let mut b = [5u8; 6];
+        cmd.send_feature_report(&[5, 0x1A, 0, 0, 0, 0])?;
+        cmd.get_feature_report(&mut b)?;
+        b[2]
+    };
     {
         let mut st = lock(&app.state);
         st.mouse = true;
@@ -67,7 +123,22 @@ fn drive(app: &App, cmd: &HidDevice, cfg: &HidDevice) -> hidapi::HidResult<()> {
     }
     log::note("mouse", "Connected.");
     let (mut sent, mut sent_at) = (None, Instant::now());
+    let (mut shaped, mut looked): (Vec<u8>, Option<Instant>) = (vec![], None);
     while !crate::govee::QUIT.load(std::sync::atomic::Ordering::Relaxed) {
+        if looked.is_none_or(|t| t.elapsed() > Duration::from_millis(250)) {
+            base = saved()?.unwrap_or(base);
+            let chosen = lock(&app.store).data["settings"]["mouse"].clone();
+            if let Some(d) = chosen["debounce"].as_u64().map(|d| (d / 2) as u8).filter(|d| *d != debounce) {
+                cmd.send_feature_report(&[5, 0x1A, d, 0, 0, 0])?; // the one setting the mouse keeps by itself
+                debounce = d;
+            }
+            let now = with_settings(&base[..SETTINGS], &chosen);
+            if now != shaped {
+                (shaped, sent) = (now, None); // sent with the next color, at once
+                lock(&app.state).mouse_set = told(&shaped, debounce);
+            }
+            looked = Some(Instant::now());
+        }
         let (light, now) = {
             let st = lock(&app.state);
             (st.lights.iter().find(|l| l.id == LIGHT).cloned(), st.now.get(LIGHT).cloned().unwrap_or_default())
@@ -76,13 +147,14 @@ fn drive(app: &App, cmd: &HidDevice, cfg: &HidDevice) -> hidapi::HidResult<()> {
         // the same color again every two seconds: that is also how a pulled plug is noticed
         let wait = if color == sent { Duration::from_secs(2) } else { GAP };
         if let Some(c) = color.filter(|_| sent.is_none() || sent_at.elapsed() >= wait) {
-            cfg.send_feature_report(&with_color(&base[..SETTINGS], c))?;
+            cfg.send_feature_report(&with_color(&shaped, c))?;
             (sent, sent_at) = (color, Instant::now());
         }
         std::thread::sleep(Duration::from_millis(4));
     }
-    // its own look again (not saved either: the firmware never saves)
-    let mut own = base;
+    // its own look again, with the owner's settings (not saved either: the firmware never saves)
+    let mut own = [0u8; 520];
+    own[..SETTINGS].copy_from_slice(&shaped);
     own[3] = 0x7B;
     cfg.send_feature_report(&own)?;
     Ok(())
@@ -97,7 +169,8 @@ pub fn run(app: Arc<App>) {
                 if drive(&app, &cmd, &cfg).is_err() {
                     log::note("mouse", "It stopped answering.");
                 }
-                lock(&app.state).mouse = false;
+                let mut st = lock(&app.state);
+                (st.mouse, st.mouse_set) = (false, Value::Null);
             }
             std::thread::sleep(Duration::from_secs(3));
         }
@@ -115,5 +188,25 @@ mod tests {
         assert_eq!((s.len(), s[0x35], s[0x38], &s[0x39..0x3C]), (520, 2, 0x48, &[1, 3, 2][..]));
         let same = |i: &usize| ![3, 0x35, 0x38, 0x39, 0x3A, 0x3B].contains(i);
         assert!((0..SETTINGS).filter(same).all(|i| s[i] == base[i]) && s[SETTINGS..].iter().all(|b| *b == 0));
+    }
+
+    #[test]
+    fn the_owners_settings_lie_over_the_mouses_own() {
+        let mut base = vec![0u8; SETTINGS];
+        (base[9], base[0x0A], base[0x0B], base[0x0C], base[0x81]) = (SENSOR, 0x04, 0x44, 0xF0, 1);
+        base[0x0D..0x13].copy_from_slice(&[3, 9, 0x0F, 0x1F, 0x31, 0x63]);
+        assert_eq!(told(&base, 4), json!({"dpi": [400, 1000, 1600, 3200], "active": 4, "rate": 1000, "lod": 2, "debounce": 8}));
+        assert_eq!(with_settings(&base, &Value::Null), base);
+        let s = with_settings(&base, &json!({"dpi": [800, 12000], "rate": 500, "lod": 3}));
+        // the step in use was the fourth: now the last there is
+        assert_eq!(told(&s, 4), json!({"dpi": [800, 12000], "active": 2, "rate": 500, "lod": 3, "debounce": 8}));
+        assert_eq!((s[0x0C], s[0x0D], s[0x0E]), (0xFC, 7, 119));
+        // another sensor: its DPI numbers are left alone
+        base[9] = 2;
+        assert_eq!(with_settings(&base, &json!({"dpi": [800]}))[0x0B..0x13], base[0x0B..0x13]);
+        assert!(fits(&json!({"dpi": [400, 800], "rate": 125, "lod": 2, "debounce": 16})));
+        for bad in [json!({"dpi": []}), json!({"dpi": [450]}), json!({"dpi": vec![100; 7]}), json!({"rate": 300}), json!({"lod": 1}), json!({"debounce": 5}), json!({"x": 1}), json!(3)] {
+            assert!(!fits(&bad), "{bad}");
+        }
     }
 }

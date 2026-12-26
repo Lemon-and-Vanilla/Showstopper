@@ -328,9 +328,9 @@ fn setup(app: &App) -> Value {
 
 /// The device pages: every light, how its bulbs lie, and the owner's design for it
 fn devices(app: &App) -> Value {
-    let (all, boards) = {
+    let (all, boards, mouse) = {
         let st = lock(&app.state);
-        (st.lights.iter().map(|l| (l.clone(), st.online(l))).collect::<Vec<_>>(), st.devices.clone())
+        (st.lights.iter().map(|l| (l.clone(), st.online(l))).collect::<Vec<_>>(), st.devices.clone(), st.mouse_set.clone())
     };
     {
         let new: Vec<_> = all.iter().map(|a| a.0.clone()).collect();
@@ -358,7 +358,7 @@ fn devices(app: &App) -> Value {
         lights::settle(board, l, &mut px);
         let keys = board.and_then(|d| lights::key_names(d, l));
         let strip = l.id == crate::govee::LIGHT;
-        json!({"fps": strip.then(|| v["fps"].as_u64().unwrap_or(crate::govee::FPS)), "zones": strip.then_some(crate::govee::ZONES),
+        json!({"mouse": (l.id == crate::mouse::LIGHT).then_some(&mouse), "fps": strip.then(|| v["fps"].as_u64().unwrap_or(crate::govee::FPS)), "zones": strip.then_some(crate::govee::ZONES),
                "header": l.header, "leds": l.leds, "id": l.id, "name": l.name, "shape": shape_name(l), "grid": l.grid, "keys": keys, "px": px, "online": online,
                "painted": v["painted"] == true, "design": design.is_some(), "on": v["on"] != false,
                "brightness": v["brightness"].as_f64().unwrap_or(60.0), "turn": v["turn"].as_u64().unwrap_or(0), "flip": v["flip"] == true,
@@ -499,6 +499,25 @@ fn dress(app: &App, body: &Value) -> Reply {
         };
         let until = std::time::Instant::now() + std::time::Duration::from_secs(60); // a forgotten one ends by itself
         lock(&app.state).test = how.map(|how| Test { id: l.id.clone(), how, until });
+    }
+    // the mouse's own settings (DPI and so on): kept here and sent to it, as its changed firmware saves nothing
+    if !body["mouse"].is_null() {
+        if id != crate::mouse::LIGHT || !crate::mouse::fits(&body["mouse"]) {
+            return reply(400, json!({"error": "That can't be set on this light."}));
+        }
+        let mut store = lock(&app.store);
+        for (k, v) in body["mouse"].as_object().into_iter().flatten() {
+            store.data["settings"]["mouse"][k] = v.clone();
+        }
+        if store.save().is_err() {
+            return reply(500, json!({"error": "Couldn't save on this PC."}));
+        }
+        drop(store);
+        let mut st = lock(&app.state);
+        if st.mouse_set.is_object() {
+            // the page sees it at once; the mouse follows within a moment
+            body["mouse"].as_object().into_iter().flatten().for_each(|(k, v)| st.mouse_set[k] = v.clone());
+        }
     }
     let mut keep = serde_json::Map::new();
     if let Some(px) = body["px"].as_array() {

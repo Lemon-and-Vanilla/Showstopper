@@ -121,7 +121,7 @@ const GMMK3 = { ...Object.fromEntries(Object.entries(KEYS).map(([k, [x, y, ...si
 /** The lights down a keyboard's sides, from the top */
 const EDGE = /^(Left|Right) edge (\d+)$/;
 /** What a device's lights are called when they're counted */
-const bulbWord = (l) => l.shape === "grid" && !l.keys?.some((k) => EDGE.test(k)) ? "keys" : "lights";
+const bulbWord = (l) => l.shape === "grid" && !l.keys?.some((k) => EDGE.test(k)) ? "keys" : l.px?.length === 1 ? "light" : "lights";
 const SHORT = { Escape: "Esc", "Print Screen": "PrtSc", "Scroll Lock": "ScrLk", "Pause/Break": "Pause", Backspace: "Back", Insert: "Ins", "Page Up": "PgUp", "Page Down": "PgDn", Delete: "Del", "Num Lock": "Num", "Caps Lock": "Caps", "Left Shift": "Shift", "Right Shift": "Shift", "Left Control": "Ctrl", "Right Control": "Ctrl", "Left Windows": "Win", "Right Windows": "Win", "Left Alt": "Alt", "Right Alt": "Alt", "Right Fn": "Fn", "Up Arrow": "↑", "Down Arrow": "↓", "Left Arrow": "←", "Right Arrow": "→", "\\ (ANSI)": "\\", Space: "" };
 
 /** A point on the edge of a monitor `W` by `H`, `d` of the way round, clockwise from the bottom left */
