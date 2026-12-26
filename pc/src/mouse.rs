@@ -80,6 +80,40 @@ pub fn told(s: &[u8], debounce: u8) -> Value {
            "rate": RATES.get((s[0x0A] & 0x0F).wrapping_sub(1) as usize), "lod": (s[0x81] != 0xFF).then(|| s[0x81] + 1), "debounce": debounce as u64 * 2})
 }
 
+/// The newer Model O Eternal. It saves every change in its own memory, so it is never driven live: it is written to
+/// only when the owner presses Save, with three colors of its own (it lights three of the six) from front to back.
+const ETERNAL: (u16, u16) = (0x3794, 0xA000);
+
+/// Is one plugged in? Nothing is asked of the mouse.
+pub fn eternal_here() -> bool {
+    HidApi::new().is_ok_and(|api| api.device_list().filter(|d| (d.vendor_id(), d.product_id()) == ETERNAL && d.interface_number() == 0).count() == 1)
+}
+
+/// Read the Eternal's three colors, or save `new` ones first. None when it isn't there or isn't the mouse we know.
+pub fn eternal(new: Option<[[u8; 3]; 3]>) -> Option<[[u8; 3]; 3]> {
+    let api = HidApi::new().ok()?;
+    let ours = |d: &&hidapi::DeviceInfo| (d.vendor_id(), d.product_id()) == ETERNAL;
+    if api.device_list().filter(ours).filter(|d| d.interface_number() == 0).count() != 1 {
+        return None;
+    }
+    let part = |page: u16| api.device_list().filter(ours).find(|d| d.interface_number() == 1 && d.usage_page() == page)?.open_device(&api).ok();
+    let (cmd, cfg) = (part(0xFF00)?, part(0xFF01)?);
+    let read = || {
+        let mut b = [4u8; 520];
+        cmd.send_feature_report(&[5, 0x11, 0, 0, 0, 0]).ok()?;
+        let n = cfg.get_feature_report(&mut b).ok()?;
+        (n == SETTINGS && b[1] == 0x11 && b[9] == 0x18).then_some(b) // 0x18: its sensor, as a check that this is its layout
+    };
+    let mut now = read()?;
+    if let Some(c) = new {
+        cfg.send_feature_report(&with_colors(&now[..SETTINGS], &[c[0], c[1], c[2], c[2], c[2], c[2]])).ok()?;
+        std::thread::sleep(Duration::from_millis(300));
+        now = read()?;
+    }
+    let got = std::array::from_fn(|i| [now[0x56 + 3 * i], now[0x58 + 3 * i], now[0x57 + 3 * i]]);
+    (new.is_none_or(|c| c == got && now[0x35] == 6)).then_some(got)
+}
+
 /// (commands, settings): Windows shows them as two devices
 fn open(api: &HidApi) -> Option<(HidDevice, HidDevice)> {
     let ours = |d: &&hidapi::DeviceInfo| (d.vendor_id(), d.product_id()) == ID;

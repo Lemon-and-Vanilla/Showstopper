@@ -188,6 +188,7 @@ fn settings(app: &App) -> Value {
         let store = lock(&app.store);
         (store.data["settings"].clone(), server(&store))
     };
+    let eternal = crate::mouse::eternal_here(); // before the lock: it lists the USB devices
     let st = lock(&app.state);
     let lights: Vec<Value> = st.lights.iter().map(|l| json!({"id": l.id, "name": l.name, "header": l.header, "leds": l.leds})).collect();
     let counts = s["zones"].as_object().cloned().unwrap_or_default();
@@ -196,7 +197,7 @@ fn settings(app: &App) -> Value {
         "screen": {"monitor": s["screen"]["monitor"].as_str().unwrap_or(""), "bars": s["screen"]["bars"] != false, "part": crate::follow::part_of(&s["screen"]["part"]).unwrap_or([0.0, 0.0, 1.0, 1.0])},
         "mode": mode, "server": server.unwrap_or_default(), "server_online": st.server_online,
         "music_apps": s["music_apps"].as_array().filter(|a| !a.is_empty()).cloned().unwrap_or_else(|| vec![json!(crate::music::DEFAULT_APPS[0])]),
-        "mouse": st.devices.iter().find(|d| d.saving_mouse()).map(|d| d.name.clone()), "openrgb": st.connected, "lights": lights, "headers": headers, "away": s["away"].as_f64().unwrap_or(0.0), "house_show": st.house.is_some(), "playing": st.local.as_ref().is_some_and(|p| p.output),
+        "mouse": st.devices.iter().find(|d| d.saving_mouse()).map(|d| d.name.clone()), "eternal": eternal, "openrgb": st.connected, "lights": lights, "headers": headers, "away": s["away"].as_f64().unwrap_or(0.0), "house_show": st.house.is_some(), "playing": st.local.as_ref().is_some_and(|p| p.output),
     })
 }
 
@@ -669,6 +670,17 @@ pub fn pc_api(app: &Arc<App>, method: &str, path: &[&str], body: &Value) -> Repl
             }
             None => reply(400, json!({"error": "That isn't a color."})),
         },
+        // the Model O Eternal's three colors: read, or saved into the mouse when the owner presses the button
+        (_, ["eternal"]) => {
+            let new: Option<Vec<[u8; 3]>> = (method == "POST").then(|| body["colors"].as_array().into_iter().flatten().filter_map(|c| c.as_str().and_then(rgb)).collect());
+            if new.as_ref().is_some_and(|c| c.len() != 3) {
+                return reply(400, json!({"error": "It takes three colors."}));
+            }
+            match crate::mouse::eternal(new.map(|c| [c[0], c[1], c[2]])) {
+                Some(c) => reply(200, json!({"colors": c.map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}"))})),
+                None => reply(409, json!({"error": "The mouse didn't take it. Is it plugged in?"})),
+            }
+        }
         // what Immersive sees (nothing while it's off), and the screens it can follow
         ("GET", ["screen"]) => reply(200, json!({"sees": lock(&app.state).sources.get("screen").and_then(|s| s.picture())})),
         ("GET", ["programs"]) => reply(200, json!(crate::music::programs())),

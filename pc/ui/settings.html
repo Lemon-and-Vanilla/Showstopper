@@ -89,6 +89,9 @@
     <div class="set" id="mouse" hidden><div><h2>Mouse color</h2><p class="note" id="mouseName"></p></div>
       <div><div class="row"><input type="color" id="mouseColor" value="#1030ff" aria-label="Mouse color"><button class="btn" id="saveMouse">Save to the mouse</button></div>
         <p class="note" style="margin-top:8px">It can't show live colors. It can only save one color in its own memory, so shows and modes leave it alone.</p></div></div>
+    <div class="set" id="eternal" hidden><div><h2>Model O Eternal</h2><p class="note">Its three colors, from front to back.</p></div>
+      <div><div class="row"><input type="color" id="et0" aria-label="Front color"><input type="color" id="et1" aria-label="Middle color"><input type="color" id="et2" aria-label="Back color"><button class="btn" id="saveEternal">Save to the mouse</button></div>
+        <p class="note" style="margin-top:8px">It keeps them in its own memory, so they stay on any PC. Nothing is sent until you press Save; shows and modes leave this mouse alone.</p></div></div>
     <p class="note" id="say-more" role="status"></p>
   </section>
 </div></main>
@@ -440,10 +443,14 @@ pages.more = (() => {
     saying("#orgb")(s.openrgb ? "Connected. It drives the keyboard and the fans." : "Not running, so the keyboard and the fans can't be changed.");
     $("#mouse").hidden = !s.mouse;
     saying("#mouseName")(s.mouse || "");
+    if (s.eternal && $("#eternal").hidden) pc("eternal").then(eternalIs, () => {}); // asked once, as it shows up
+    $("#eternal").hidden = !s.eternal;
   }
   const saved = (box) => (s) => { $(box).defaultValue = $(box).value; show(s); say("Saved."); };
   $("#away").onchange = () => pc("settings", { away: +$("#away").value }).then(show, fail);
   $("#saveServer").onclick = () => pc("settings", { server: $("#server").value.trim() }).then(saved("#server"), fail);
+  const eternalIs = (r) => r.colors.forEach((c, i) => { $("#et" + i).value = c; });
+  $("#saveEternal").onclick = () => pc("eternal", { colors: [0, 1, 2].map((i) => $("#et" + i).value) }).then((r) => { eternalIs(r); say("Saved in the mouse."); }, fail);
   $("#saveMouse").onclick = () => {
     if (!confirm("This writes the color into the mouse's memory, along with its other settings such as DPI. Changing it now and then is fine. If the mouse feels different afterward, set its DPI again in its own app. Save it?")) return;
     pc("mouse", { color: $("#mouseColor").value }).then(() => say("Sent to the mouse."), fail);

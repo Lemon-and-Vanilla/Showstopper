@@ -51,6 +51,7 @@ house's `style.css`.
 - **The old wired Glorious Model O** (USB `258A:0036`) is driven straight over USB, without OpenRGB, and only when it
   says its firmware is `VL03`: the owner's changed copy of Glorious's V103 that applies new settings without saving
   them (`src/mouse.rs`). With the original firmware it is sent nothing. Its own settings (DPI steps, reports a second, lift-off, click delay) are on the
-  Settings page; Showstopper keeps them and sends them along with each color, since that firmware saves nothing. How the firmware was changed: `PC-REQUESTS.md`.
+  Settings page; Showstopper keeps them and sends them along with each color, since that firmware saves nothing. The newer Model O Eternal saves every change in its own memory, so it is never driven
+  live: Settings, More has its three colors, sent only when Save is pressed. How the firmware was changed: `PC-REQUESTS.md`.
 - Govee: only the monitor strip (`MODELS` in `src/govee.rs`) is driven. Other Govee lights belong to the house.
 - Only this app's own pages can use its server (`web::allowed`).
