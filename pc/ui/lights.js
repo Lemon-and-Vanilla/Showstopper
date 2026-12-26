@@ -195,11 +195,11 @@ function drawingOf(l) {
       const t = i / n * 2 * Math.PI, x = R * Math.sin(t), y = -R * Math.cos(t);
       bits.push({ i, name: `Light ${i + 1}`, text: i + 1, size: Math.min(14, r), x, y, d: circlePath(x, y, r) });
     });
-  } else if (l.id === "pc-mouse" && n === 6) { // seen from above: the wheel, then five stretches down both sides to the back
+  } else if (l.id === "pc-mouse" && n === 6) { // seen from above: the wheel with the front of both sides, then five stretches down both sides to the back
     const m = { w: 200, h: 340 }, side = 22, top = 110, tall = 40;
     box = [-20, -10, m.w + 40, m.h + 20];
     back.push({ d: boxPath(0, 0, m.w, m.h, 90), ...BODY }, { d: `M${m.w / 2} 0v${top + 30}M0 ${top + 30}q${m.w / 2} 30 ${m.w} 0`, fill: "none", stroke: DEEP.stroke });
-    bits.push({ i: 0, name: "Wheel", text: 1, size: 12, x: m.w / 2, y: 70, d: boxPath(m.w / 2 - 13, 40, 26, 60, 12) });
+    bits.push({ i: 0, name: "Wheel and the front of both sides", text: 1, size: 12, x: m.w / 2, y: 70, d: boxPath(m.w / 2 - 13, 40, 26, 60, 12) + boxPath(4, top - tall + 2, side, tall - 4, 6) + boxPath(m.w - 4 - side, top - tall + 2, side, tall - 4, 6) }); // it also lights the front of both sides
     for (let i = 1; i < n; i++) {
       const y = top + (i - 1) * tall;
       bits.push({ i, name: `Light ${i + 1}, on both sides`, text: i + 1, size: 12, x: 4 + side / 2, y: y + tall / 2, d: boxPath(4, y + 2, side, tall - 4, 6) + boxPath(m.w - 4 - side, y + 2, side, tall - 4, 6) });
