@@ -37,7 +37,7 @@ impl PcLight {
         match self.grid {
             Some((h, w)) if h > 1 && w > 1 => Shape::Grid(h, w),
             _ if self.header && self.leds > 2 => Shape::Ring,
-            _ if self.device == OFF_BOARD && self.leds > 2 => Shape::Loop,
+            _ if self.device == OFF_BOARD && self.leds > 2 && self.id != crate::mouse::LIGHT => Shape::Loop,
             _ => Shape::Strip,
         }
     }

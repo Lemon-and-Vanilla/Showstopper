@@ -17,14 +17,19 @@ const LIVE: &[u8] = b"VL03";
 const SETTINGS: usize = 131;
 const GAP: Duration = Duration::from_millis(33);
 
-/// The settings as the mouse sends them, with one steady color at full brightness in place of its own effect
-pub fn with_color(base: &[u8], c: [u8; 3]) -> Vec<u8> {
+/// Lights it can color one by one, through its "constant" effect
+pub const LEDS: usize = 6;
+
+/// The settings as the mouse sends them, with a steady color for each of its lights in place of its own effect
+pub fn with_colors(base: &[u8], colors: &[[u8; 3]; LEDS]) -> Vec<u8> {
     let mut s = vec![0; 520];
     s[..base.len()].copy_from_slice(base);
     s[3] = 0x7B; // length of the settings
-    s[0x35] = 2; // "single color"
-    s[0x38] = s[0x38] & 0x0F | 0x40;
-    (s[0x39], s[0x3A], s[0x3B]) = (c[0], c[2], c[1]); // kept as red, blue, green
+    s[0x35] = 6; // "constant": six colors of its own
+    s[0x55] = s[0x55] & 0x0F | 0x40; // its brightness, which is 0 as the mouse comes
+    for (i, c) in colors.iter().enumerate() {
+        s[0x56 + 3 * i..0x59 + 3 * i].copy_from_slice(&[c[0], c[2], c[1]]); // kept as red, blue, green
+    }
     s
 }
 
@@ -118,11 +123,11 @@ fn drive(app: &App, cmd: &HidDevice, cfg: &HidDevice) -> hidapi::HidResult<()> {
         let mut st = lock(&app.state);
         st.mouse = true;
         if !st.lights.iter().any(|l| l.id == LIGHT) {
-            st.lights.push(PcLight { id: LIGHT.into(), name: "Mouse".into(), device: OFF_BOARD, zone: 0, grid: None, leds: 1, header: false });
+            st.lights.push(PcLight { id: LIGHT.into(), name: "Mouse".into(), device: OFF_BOARD, zone: 0, grid: None, leds: LEDS, header: false });
         }
     }
     log::note("mouse", "Connected.");
-    let (mut sent, mut sent_at) = (None, Instant::now());
+    let (mut sent, mut sent_at): (Option<[[u8; 3]; LEDS]>, _) = (None, Instant::now());
     let (mut shaped, mut looked): (Vec<u8>, Option<Instant>) = (vec![], None);
     while !crate::govee::QUIT.load(std::sync::atomic::Ordering::Relaxed) {
         if looked.is_none_or(|t| t.elapsed() > Duration::from_millis(250)) {
@@ -143,11 +148,12 @@ fn drive(app: &App, cmd: &HidDevice, cfg: &HidDevice) -> hidapi::HidResult<()> {
             let st = lock(&app.state);
             (st.lights.iter().find(|l| l.id == LIGHT).cloned(), st.now.get(LIGHT).cloned().unwrap_or_default())
         };
-        let color = light.and_then(|l| app.wired(&l, &now).first().copied());
+        // a picture made for another number of lights is stretched over these
+        let color = light.map(|l| app.wired(&l, &now)).filter(|c| !c.is_empty()).map(|c| std::array::from_fn(|i| c[i * c.len() / LEDS]));
         // the same color again every two seconds: that is also how a pulled plug is noticed
         let wait = if color == sent { Duration::from_secs(2) } else { GAP };
         if let Some(c) = color.filter(|_| sent.is_none() || sent_at.elapsed() >= wait) {
-            cfg.send_feature_report(&with_color(&shaped, c))?;
+            cfg.send_feature_report(&with_colors(&shaped, &c))?;
             (sent, sent_at) = (color, Instant::now());
         }
         std::thread::sleep(Duration::from_millis(4));
@@ -184,9 +190,9 @@ mod tests {
     #[test]
     fn a_color_changes_only_the_light_bytes() {
         let base: Vec<u8> = (0..SETTINGS as u8).collect();
-        let s = with_color(&base, [1, 2, 3]);
-        assert_eq!((s.len(), s[0x35], s[0x38], &s[0x39..0x3C]), (520, 2, 0x48, &[1, 3, 2][..]));
-        let same = |i: &usize| ![3, 0x35, 0x38, 0x39, 0x3A, 0x3B].contains(i);
+        let s = with_colors(&base, &std::array::from_fn(|i| [i as u8 * 3 + 1, i as u8 * 3 + 2, i as u8 * 3 + 3]));
+        assert_eq!((s.len(), s[0x35], s[0x55], &s[0x56..0x5C]), (520, 6, 0x45, &[1, 3, 2, 4, 6, 5][..]));
+        let same = |i: &usize| *i != 3 && *i != 0x35 && !(0x55..0x68).contains(i);
         assert!((0..SETTINGS).filter(same).all(|i| s[i] == base[i]) && s[SETTINGS..].iter().all(|b| *b == 0));
     }
 
